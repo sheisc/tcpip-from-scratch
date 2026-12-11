@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # RARP over a real (software) Ethernet switch: rarpd on one bridge port, rarp_client on
 # the other. Needs: scripts/rarp_lab.sh start
 #   1. a known MAC gets its IP

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * End-to-end: two TCPPeers connected by a simulated link that drops, delays and reorders
  * segments. Both sides send 1 MB to each other, then close; we check every byte and that

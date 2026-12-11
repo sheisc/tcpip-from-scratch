@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Broadcast and multicast between our stack (169.254.244.9) and the Linux kernel
 # (169.254.244.1) on tap144. Needs: scripts/tap.sh start
 #

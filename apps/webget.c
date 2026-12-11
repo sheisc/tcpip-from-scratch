@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * webget: fetch a URL over HTTP using OUR OWN TCP, IP, Ethernet and ARP, through the
  * TAP device tap144 (create it first with `scripts/tap.sh start`).

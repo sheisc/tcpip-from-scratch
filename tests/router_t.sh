@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # The checkpoint-7 "UCLA <-> Stanford" Internet on localhost:
 #   client 80.6.5.4 --(UDP 2080<->9080)-- fun_router --(UDP 9050<->2050)-- server 50.9.8.7:80
 # Sends 100 KB each way through the router and checks it arrives intact.

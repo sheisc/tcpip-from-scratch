@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "wrap32.h"
 
 uint32_t wrap32( uint64_t n, uint32_t isn )

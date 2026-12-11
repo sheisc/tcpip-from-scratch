@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* The two halves of every TCP segment, as seen by the TCP state machines (no ports or checksum). */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* Router: forwards datagrams between its NetworkInterfaces using longest-prefix match. */

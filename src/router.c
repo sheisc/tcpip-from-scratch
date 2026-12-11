@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "router.h"
 #include "igmp.h"
 #include "util.h"

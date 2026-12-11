@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "tap_host.h"
 #include "icmp.h"
 #include "igmp.h"

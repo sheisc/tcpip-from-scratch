@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # Code style for the C sources (4-space indentation).
 # Apply with: clang-format -i src/*.[ch] apps/*.c tests/*.[ch]
 Language: Cpp

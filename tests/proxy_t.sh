@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # The HTTP proxy, with every TCP connection on our own stack over tap144.
 # Needs: scripts/tap.sh start. The apt check also needs sudo (set SKIP_APT=1 to skip it).
 #

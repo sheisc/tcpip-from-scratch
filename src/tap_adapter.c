@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * TCP adapter over a TAP device: TCP-in-IPv4-in-Ethernet, with real ARP.
  *

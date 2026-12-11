@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Live tests for build/tcpdump on tap144, cross-checked against the system tcpdump.
 # Needs: scripts/tap.sh start, and sudo (capturing needs CAP_NET_RAW).
 #

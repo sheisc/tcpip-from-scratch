@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * Broadcast, multicast and IGMP in tap_host, against a fake TAP device (a socketpair that
  * keeps frame boundaries, with the test playing the kernel). No root needed.

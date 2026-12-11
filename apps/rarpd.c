@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * rarpd: a RARP server (RFC 903). Answers "what is my IP?" for the MAC addresses it knows.
  *

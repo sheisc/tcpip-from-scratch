@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "filter.h"
 #include "address.h"
 #include "igmp.h"

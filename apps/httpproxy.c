@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * httpproxy: an HTTP proxy whose TCP connections all run on OUR stack, over tap144.
  *

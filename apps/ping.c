@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * ping: send ICMP echo requests with OUR OWN IP, Ethernet and ARP, through tap144,
  * and report the replies like the system `ping`.

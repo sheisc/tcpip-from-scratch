@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "tcp_segment.h"
 #include "wire.h"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * tcpdump: capture and decode network traffic, using this project's own parsers.
  *

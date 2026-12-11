@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * tcp_eth_udp: a full-stack endpoint for the "virtual Internet" (CS144 checkpoint 7).
  *

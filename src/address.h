@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* Name and port lookup (getaddrinfo). Results are in host byte order. */

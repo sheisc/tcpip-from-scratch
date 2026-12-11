@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* TCP segment wire format (RFC 9293): a tcp_message plus ports and checksum. */

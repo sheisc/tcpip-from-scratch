@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * Adapter 2: TCP-in-IPv4-in-Ethernet-in-UDP.
  *

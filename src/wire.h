@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* Big-endian (network byte order) readers/writers and the Internet checksum. */

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * The tcpdump pieces without capturing: dissect + print, filters, hex dump, pcap files.
  * The expected lines are what the system tcpdump (4.99) prints for the same frames; set

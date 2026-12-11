@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * dnsget: look up a hostname's IPv4 addresses with OUR OWN UDP, IP, Ethernet and ARP, over tap144.
  *

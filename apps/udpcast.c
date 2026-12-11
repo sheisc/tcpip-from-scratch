@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * udpcast: send or receive UDP broadcast and multicast with our own stack, over tap144.
  *

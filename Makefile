@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 CC      ?= cc
 CFLAGS  ?= -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror
 SAN     := -fsanitize=address,undefined -fno-omit-frame-pointer

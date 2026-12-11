@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * tcp_mux: two of our stacks connected back to back through a SOCK_SEQPACKET socketpair
  * (one Ethernet "cable"), so ARP, handshakes, data and resets all run for real, in-process.

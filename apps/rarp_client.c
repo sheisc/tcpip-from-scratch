@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * rarp_client: ask the network "what is my IP?" with RARP (RFC 903).
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* Ethernet frames and ARP messages (RFC 826). IP addresses are in host byte order. */

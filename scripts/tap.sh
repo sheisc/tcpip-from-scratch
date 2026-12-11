@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Create or remove TAP devices for the CS144 TAP stack.
 #
 #   scripts/tap.sh start  [N ...]   create tapN (default N = 144); safe to run again

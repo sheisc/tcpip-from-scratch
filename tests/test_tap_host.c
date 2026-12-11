@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * tap_host without a real TAP device: a SOCK_SEQPACKET socketpair keeps frame boundaries
  * exactly like a TAP fd, so the test plays "the kernel" on the other end. No root needed.

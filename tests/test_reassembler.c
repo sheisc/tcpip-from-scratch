@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "reassembler.h"
 #include "test.h"
 #include "util.h"

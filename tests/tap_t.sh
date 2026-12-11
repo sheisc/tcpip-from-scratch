@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Real-device tests over tap144: the kernel and our stack as two Ethernet hosts.
 #   1. webget: our TCP to a real web server (through the kernel's NAT)
 #   2. dnsget: our UDP to a real DNS server

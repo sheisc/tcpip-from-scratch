@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * tcp_ipv4: a netcat-like tool using our TCP/IP/Ethernet/ARP over a TAP device.
  * Copies stdin to the connection and the connection to stdout.

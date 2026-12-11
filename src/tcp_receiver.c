@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "tcp_receiver.h"
 #include "util.h"
 #include "wrap32.h"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * fun_router: an IP router made of our Router + NetworkInterfaces, where each interface's
  * "cable" is a UDP socket (Ethernet frames travel as UDP payloads).

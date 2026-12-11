@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* A growable, heap-allocated byte buffer (the C stand-in for std::string). */

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "icmp.h"
 #include "test.h"
 #include "wire.h"

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # A tiny Ethernet LAN for RARP: a Linux bridge (a software Ethernet switch) with two TAP
 # ports, one for our RARP server and one for our RARP client.
 #

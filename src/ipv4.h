@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 
 /* IPv4 header + datagram (RFC 791). Addresses are kept in host byte order. */

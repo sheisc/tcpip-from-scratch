@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "byte_stream.h"
 #include "test.h"
 #include "util.h"

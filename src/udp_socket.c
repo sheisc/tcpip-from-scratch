@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "udp_socket.h"
 #include "igmp.h"
 #include "ipv4.h"

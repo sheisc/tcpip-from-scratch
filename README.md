@@ -1,7 +1,8 @@
-# CS144 TCP/IP stack in C, over TAP (full Ethernet + real ARP)
+# tcpip-from-scratch
 
-A plain C11 TCP/IP stack based on the Stanford CS144 "Minnow" labs, for learning how
-networking works end to end. It talks to the Linux kernel through a **TAP device**, so
+A TCP/IP stack written from scratch in plain C11, over TAP (full Ethernet + real ARP), for
+learning how networking works end to end. Its design follows the Stanford CS144 "Minnow"
+labs (see [Credits](#credits)). It talks to the Linux kernel through a **TAP device**, so
 every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
 It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
@@ -175,6 +176,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | File | Purpose |
 |---|---|
 | `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-proxy`, `check-rarp` and `check-router` targets |
+| `LICENSE` | The GNU General Public License, version 2 (GPL-2.0-only) -- the Linux kernel's license |
 | `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
@@ -1110,6 +1112,18 @@ matching prefix, decrements the TTL, recomputes the checksum and sends the datag
 the chosen interface (to the route's next hop, or directly to the destination). A forwarded
 packet gets a new Ethernet header at every hop; the inner IP addresses stay the same.
 
+## Credits
+
+The design -- ByteStream, Reassembler, Wrap32, TCPReceiver, TCPSender, TCPPeer,
+NetworkInterface, Router, and the checkpoint-7 `tcp_eth_udp` / `fun_router` virtual network --
+follows Stanford's **CS144: Introduction to Computer Networking** and its "Minnow" lab project
+by Keith Winstein and the CS144 staff. This repository is an independent C rewrite and
+extension: it contains no CS144 source files.
+
+`scripts/tap.sh` began as an adaptation of CS144's `scripts/tun.sh` (the `ip tuntap` and
+`iptables` NAT commands) and has since been rewritten for TAP; the CS144 repositories carry
+no license file, so if you redistribute this project, check that script yourself.
+
 ## Relation to the C++ CS144 project
 
 * **TAP instead of TUN.** CS144 uses a TUN device for its real-Internet tests, so the
@@ -1127,3 +1141,16 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
 * **IP options** are parsed and dropped. **Loss simulation** (`-Lu`/`-Ld`) lives in `tcp_socket`.
 * Not ported: `tcp_native`, `ip_raw`, the stream-copy helpers, and the C++ test suites
   one-for-one; `tests/` has new tests covering the same behaviour.
+
+## License
+
+Copyright (C) 2026 Changwei Zou <changwei.zou@canonical.com>
+
+This program is free software; you can redistribute it and/or modify it under the terms of
+the GNU General Public License **version 2 only** (GPL-2.0-only), the license of the Linux
+kernel, as published by the Free Software Foundation. It is distributed in the hope that it
+will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Every source file starts with an `SPDX-License-Identifier: GPL-2.0-only` line, as in the
+kernel.

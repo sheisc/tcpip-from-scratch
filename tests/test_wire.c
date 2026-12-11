@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "ethernet.h"
 #include "ipv4.h"
 #include "tcp_adapter.h"
