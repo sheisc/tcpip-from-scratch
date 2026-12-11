@@ -1,5 +1,7 @@
 # tcpip-from-scratch
 
+## Learn from AI. Grow with AI.
+
 A TCP/IP stack written from scratch in plain C11, for learning how networking works end to end.
 
 Its design follows the Stanford CS144 lab project (called *Minnow* in earlier offerings and
