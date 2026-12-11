@@ -31,7 +31,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
 
     make                          # build everything into build/
     make check                    # unit tests (no root, no network)
-    scripts/tap.sh start          # once per boot: create tap144 (asks for sudo)
+    scripts/tap.sh start          # once per boot: create tap144 (asks for sudo; safe to repeat)
     make check-tap                # real kernel + real Internet over tap144
     build/webget cs144.keithw.org /hello
 
@@ -118,7 +118,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | File | Purpose |
 |---|---|
 | `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap` and `check-router` targets |
-| `scripts/tap.sh` | Creates or removes `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding |
+| `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
 ## Build
 
@@ -169,7 +169,8 @@ which checks, in order:
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
 | a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
 
-Remove the device afterwards with `scripts/tap.sh stop`.
+`scripts/tap.sh status` shows the device, its address and NAT rules (`DOWN` just means no
+program has it open). Remove everything with `scripts/tap.sh stop`.
 
 ### 3. Virtual Internet on localhost (no root)
 

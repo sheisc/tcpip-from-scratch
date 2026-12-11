@@ -1,9 +1,11 @@
 #!/bin/bash
 # Create or remove TAP devices for the CS144 TAP stack.
 #
-#   sudo scripts/tap.sh start [N ...]   (default N = 144)
-#   sudo scripts/tap.sh stop  [N ...]
-#   scripts/tap.sh check [N ...]        (start only if missing; asks for sudo if needed)
+#   scripts/tap.sh start  [N ...]   create tapN (default N = 144); safe to run again
+#   scripts/tap.sh stop   [N ...]   remove it and its NAT rules
+#   scripts/tap.sh status [N ...]   show the device, its address and NAT rules
+#
+# The script asks for sudo itself; run it as your normal user.
 #
 # Device tapN gets 169.254.(N+100).1/24: the kernel's side of a virtual Ethernet segment.
 # Our stack uses 169.254.(N+100).9 on the same segment, with .1 as its default gateway.
@@ -12,52 +14,90 @@
 #
 # Traffic from the segment is NATed (masqueraded) so our stack can reach the Internet.
 
+set -e
+
 subnet () { echo "169.254.$(( $1 + 100 ))"; }
+mark () { echo "$(( $1 + 100 ))"; }
+
+# The two NAT rules, as iptables arguments after the chain name.
+prerouting_rule () { echo "-s $(subnet "$1").0/24 -j CONNMARK --set-mark $(mark "$1")"; }
+postrouting_rule () { echo "-j MASQUERADE -m connmark --mark $(mark "$1")"; }
+
+# Add a rule unless an identical one exists (-C checks for it).
+add_rule () {
+    local chain="$1"; shift
+    # shellcheck disable=SC2068
+    iptables -t nat -C "$chain" $@ 2>/dev/null || iptables -t nat -A "$chain" $@
+}
+
+# Delete every copy of a rule (older versions of this script could add duplicates).
+del_rule () {
+    local chain="$1"; shift
+    # shellcheck disable=SC2068
+    while iptables -t nat -C "$chain" $@ 2>/dev/null; do
+        iptables -t nat -D "$chain" $@
+    done
+}
 
 start_tap () {
     local N="$1" DEV="tap$1" NET
     NET=$(subnet "$N")
-    ip tuntap add mode tap user "${SUDO_USER}" name "$DEV"
-    ip addr add "${NET}.1/24" dev "$DEV"
+
+    if ip link show "$DEV" &>/dev/null; then
+        echo "$DEV: already exists"
+    else
+        ip tuntap add mode tap user "$SUDO_USER" name "$DEV"
+        echo "$DEV: created"
+    fi
+    if ! ip -4 addr show dev "$DEV" | grep -q "inet ${NET}.1/24"; then
+        ip addr add "${NET}.1/24" dev "$DEV"
+    fi
     ip link set dev "$DEV" up
-    iptables -t nat -A PREROUTING -s "${NET}.0/24" -j CONNMARK --set-mark "$(( N + 100 ))"
-    iptables -t nat -A POSTROUTING -j MASQUERADE -m connmark --mark "$(( N + 100 ))"
+    add_rule PREROUTING "$(prerouting_rule "$N")"
+    add_rule POSTROUTING "$(postrouting_rule "$N")"
     echo 1 > /proc/sys/net/ipv4/ip_forward
-    echo "$DEV: kernel side ${NET}.1/24, use ${NET}.9 for the stack"
+    echo "$DEV: ready -- kernel side ${NET}.1/24, our stack uses ${NET}.9"
 }
 
 stop_tap () {
-    local N="$1" NET
+    local N="$1" DEV="tap$1"
+    del_rule PREROUTING "$(prerouting_rule "$N")"
+    del_rule POSTROUTING "$(postrouting_rule "$N")"
+    if ip link show "$DEV" &>/dev/null; then
+        ip tuntap del mode tap name "$DEV"
+        echo "$DEV: removed"
+    else
+        echo "$DEV: not present"
+    fi
+}
+
+status_tap () {
+    local N="$1" DEV="tap$1" NET
     NET=$(subnet "$N")
-    iptables -t nat -D PREROUTING -s "${NET}.0/24" -j CONNMARK --set-mark "$(( N + 100 ))"
-    iptables -t nat -D POSTROUTING -j MASQUERADE -m connmark --mark "$(( N + 100 ))"
-    ip tuntap del mode tap name "tap$N"
+    if ! ip link show "$DEV" &>/dev/null; then
+        echo "$DEV: not present (run: $0 start $N)"
+        return
+    fi
+    ip -br addr show dev "$DEV"
+    echo "NAT rules for ${NET}.0/24:"
+    iptables -t nat -S | grep -E -- "-s ${NET}.0/24 |--mark $(printf '0x%x' "$(mark "$N")")( |$)" | sed 's/^/  /' || echo "  (none)"
+    echo "ip_forward = $(cat /proc/sys/net/ipv4/ip_forward)"
 }
 
 usage () {
-    echo "Usage: $0 <start | stop | check> [N ...]   (default N = 144)"
+    echo "Usage: $0 <start | stop | status> [N ...]   (default N = 144)"
     exit 1
 }
 
-[ "$1" = start ] || [ "$1" = stop ] || [ "$1" = check ] || usage
+[ "$1" = start ] || [ "$1" = stop ] || [ "$1" = status ] || usage
 MODE=$1; shift
 [ "$#" = 0 ] && set -- 144
-
-if [ "$MODE" = check ]; then
-    missing=()
-    for N in "$@"; do
-        ip link show "tap$N" &>/dev/null || missing+=("$N")
-    done
-    [ "${#missing[@]}" = 0 ] && exit 0
-    MODE=start
-    set -- "${missing[@]}"
-fi
 
 if [ "$(id -u)" != 0 ]; then
     exec sudo "$0" "$MODE" "$@"
 fi
-if [ -z "$SUDO_USER" ] || [ "$SUDO_USER" = root ]; then
-    echo "please run this script as a regular user (with sudo), not as root"
+if [ "$MODE" = start ] && { [ -z "$SUDO_USER" ] || [ "$SUDO_USER" = root ]; }; then
+    echo "please run this script as your normal user; it uses sudo itself" >&2
     exit 1
 fi
 
