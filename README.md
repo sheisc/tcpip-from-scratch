@@ -115,7 +115,7 @@ Then:
 | [ICMP and ping](doc/icmp-ping.md) | answering and sending pings; tests |
 | [Broadcast and multicast](doc/broadcast-multicast.md) | IP broadcast, multicast, IGMPv2, `udpcast`; tests |
 | [tcpdump](doc/tcpdump.md) | using `build/tcpdump`, how capturing works, comparison with the real tcpdump |
-| [HTTP proxy](doc/http-proxy.md) | `apt update` and `curl` over our TCP; how HTTPS goes through it |
+| [HTTP proxy](doc/http-proxy.md) | `apt update`, `curl` and Chrome over our TCP; how HTTPS goes through it |
 | [File guide](doc/files.md) | every file and what it is for |
 | [Troubleshooting](doc/troubleshooting.md) | common errors and fixes |
 | [Relation to CS144](doc/cs144.md) | how this differs from the C++ lab code |

@@ -1,6 +1,6 @@
-# HTTP proxy (apt, curl)
+# HTTP proxy (apt, curl, Chrome)
 
-`build/httpproxy` runs on our stack, so `apt update` and `curl` can use our TCP. [Back to README](../README.md)
+`build/httpproxy` runs on our stack, so `apt update`, `curl` and a web browser can use our TCP. [Back to README](../README.md)
 
 ## Starting it
 
@@ -58,6 +58,50 @@ Notes:
 * Expect about 150-200 KB/s: a 100 MB file takes around 10 minutes.
 * `curl: (7) Failed to connect to 169.254.244.9 port 3128 ... No route to host` means the proxy
   isn't running: the kernel's ARP request for 169.254.244.9 went unanswered.
+
+## Browsing the web with Chrome
+
+A web browser can use the proxy too, so every page it loads travels over our TCP. Use three
+terminals:
+
+    # 1. start the proxy
+    ./build/httpproxy
+    httpproxy: listening on 169.254.244.9:3128 (our TCP over tap144)
+
+    # 2. watch the Ethernet frames on tap144 (the system tcpdump, or ours)
+    sudo tcpdump -eni tap144
+    sudo build/tcpdump -i tap144 -n -e
+
+    # 3. start Chrome with the proxy
+    google-chrome --proxy-server="http://169.254.244.9:3128" --user-data-dir=/tmp/chrome-tcpip
+
+`--proxy-server` sends all of Chrome's web traffic to the proxy: `http://` pages through `GET`
+forwarding, `https://` pages through `CONNECT` tunnels (see below).
+
+`--user-data-dir` starts a separate Chrome with its own profile. Without it, if Chrome is already
+running, the command only opens a new window in the running browser, which ignores
+`--proxy-server`.
+
+What you will see:
+
+* **The proxy's terminal** prints one line per request. `https://` sites appear only as
+  `CONNECT host:443`, because the rest is encrypted.
+* **tcpdump** shows both legs of every request on tap144: Chrome (through the kernel's TCP) talking
+  to our stack on port 3128, and our stack talking to the web server. To see one leg at a time,
+  add a filter: `tcp port 3128` for Chrome's side, `not port 3128` for the server's side.
+
+Notes:
+
+* Pages load, but slowly: about 150-200 KB/s per connection. Chrome opens several connections at
+  once, which the proxy handles in parallel.
+* Chrome sends the host name to the proxy, so the proxy, not Chrome, looks up the address.
+* Chrome does not use QUIC (HTTP/3 over UDP) through an HTTP proxy, so everything goes over TCP.
+  You can check this in tcpdump: there should be no UDP traffic to port 443.
+* To stop, close that Chrome window. Your normal Chrome profile is not affected.
+
+This section has not been tested on the build machine, which has no display. The proxy itself
+is tested with `curl` and `apt` (`make check-proxy`), including HTTPS tunnels and parallel
+requests.
 
 ## How HTTPS goes through the proxy
 
