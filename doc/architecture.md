@@ -1,6 +1,31 @@
 # How it works
 
-The core of the stack: two hosts on a virtual Ethernet segment, three ways to put a packet on the network, the TAP device, the host layer, TCP, UDP, many connections at once, and the virtual Internet. Protocol-specific pages: [ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md), [broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md), [HTTP proxy](http-proxy.md). [Back to README](../README.md)
+[Back to README](../README.md)
+
+This page explains the core of the stack: the parts every program and protocol here builds on.
+
+**On this page**
+
+* [Two hosts on a virtual Ethernet segment](#two-hosts-on-a-virtual-ethernet-segment) --
+  the kernel and our stack act like two computers on one LAN, joined by `tap144`
+* [Three ways to put a packet on the network](#three-ways-to-put-a-packet-on-the-network) --
+  our stack over TAP, a raw socket (`ip_raw`), or an ordinary socket (`tcp_native`)
+* [The TAP device in code](#the-tap-device-in-code) --
+  how a program attaches to `tap144` and reads and writes Ethernet frames
+* [`tap_host`: the host layer](#tap_host-what-the-hosts-ip-layer-does) --
+  choosing where each packet goes, answering ARP and ping, handing TCP and UDP up
+* [TCP](#tcp) -- sending, receiving, retransmission, flow control, congestion control, closing
+* [UDP](#udp) -- the connectionless socket, and why applications must retry themselves
+* [TCP vs UDP in this code](#tcp-vs-udp-in-this-code) -- the two side by side
+* [Many connections at once: `tcp_mux`](#many-connections-at-once-tcp_mux) --
+  how one program, such as the HTTP proxy, runs many TCP connections
+* [The virtual Internet](#the-virtual-internet-ethernet-over-udp) --
+  several processes forming a network, with Ethernet frames carried inside UDP
+
+**Specific protocols and tools** have their own pages:
+[ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md),
+[broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md),
+[HTTP proxy](http-proxy.md).
 
 ## Two hosts on a virtual Ethernet segment
 
