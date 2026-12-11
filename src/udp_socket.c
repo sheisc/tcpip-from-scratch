@@ -1,4 +1,5 @@
 #include "udp_socket.h"
+#include "igmp.h"
 #include "ipv4.h"
 #include "udp.h"
 #include "util.h"
@@ -31,8 +32,22 @@ void udp_socket_sendto( udp_socket* s, uint32_t dst_ip, uint16_t dst_port, const
     ipv4_datagram d;
     ipv4_datagram_init( &d );
     udp_wrap_in_ip( s->host.ip, s->local_port, dst_ip, dst_port, data, len, &d );
+    if ( ip_is_multicast( dst_ip ) ) {
+        d.header.ttl = 1; /* like Linux's default IP_MULTICAST_TTL: stay on the local link */
+        ipv4_compute_checksum( &d.header );
+    }
     tap_host_send( &s->host, &d );
     ipv4_datagram_free( &d );
+}
+
+bool udp_socket_join_group( udp_socket* s, uint32_t group )
+{
+    return tap_host_join_group( &s->host, group );
+}
+
+bool udp_socket_leave_group( udp_socket* s, uint32_t group )
+{
+    return tap_host_leave_group( &s->host, group );
 }
 
 ssize_t udp_socket_recvfrom( udp_socket* s,
@@ -40,6 +55,7 @@ ssize_t udp_socket_recvfrom( udp_socket* s,
                              size_t cap,
                              uint32_t* src_ip,
                              uint16_t* src_port,
+                             uint32_t* dst_ip,
                              int timeout_ms )
 {
     const uint64_t deadline = timestamp_ms() + (uint64_t)timeout_ms;
@@ -64,7 +80,8 @@ ssize_t udp_socket_recvfrom( udp_socket* s,
             continue;
         }
 
-        /* one Ethernet frame: ARP and ping are answered inside; TCP/UDP for us comes out */
+        /* one Ethernet frame: ARP, ping and IGMP are handled inside; datagrams for us come out
+         * (to our IP, a broadcast address, or a joined group -- tap_host has checked which) */
         if ( !tap_host_receive( &s->host, &d ) || d.header.proto != IPV4_PROTO_UDP ) {
             continue;
         }
@@ -80,6 +97,9 @@ ssize_t udp_socket_recvfrom( udp_socket* s,
         }
         if ( src_port ) {
             *src_port = u.src_port;
+        }
+        if ( dst_ip ) {
+            *dst_ip = d.header.dst;
         }
         result = (ssize_t)len;
         break;

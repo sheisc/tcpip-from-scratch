@@ -4,12 +4,12 @@ A plain C11 TCP/IP stack based on the Stanford CS144 "Minnow" labs, for learning
 networking works end to end. It talks to the Linux kernel through a **TAP device**, so
 every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
-It can also ping the Internet, answer pings, and run RARP (MAC -> IP) over a real
-software Ethernet switch.
+It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
+(with IGMPv2), and run RARP (MAC -> IP) over a real software Ethernet switch.
 
     our app
       | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
-      | IPv4                                      + ICMP echo (sends and answers ping)
+      | IPv4: unicast, broadcast, multicast       + ICMP echo (sends and answers ping), IGMPv2
       | Ethernet + ARP (network_interface)        + RARP (rarpd, rarp_client)
       | tap_host: next hop, demultiplexing
     TAP fd (/dev/net/tun, IFF_TAP)
@@ -20,9 +20,9 @@ software Ethernet switch.
 |---|---|---|
 | Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, windows), the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
 | Transport | UDP: header, checksum, a socket; DNS lookups as a demo | `udp` `udp_socket` `dns` |
-| Network | IPv4, TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `router` |
+| Network | IPv4 (unicast, broadcast, multicast), TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), IGMPv2, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `igmp` `router` |
 | Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |
-| Host | one TAP port: next-hop choice, ARP/ping handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
+| Host | one TAP port: next-hop choice, broadcast/multicast delivery, group membership, ARP/ping/IGMP handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
 | Glue | single-threaded TCP socket API + event loop | `tcp_socket` |
 
 There is also a second, kernel-independent "wire" for building virtual Internets out of
@@ -37,6 +37,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
     make check-tap                # real kernel + real Internet over tap144
     build/webget cs144.keithw.org /hello
     build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
+    build/udpcast send 169.254.244.255 hello   # a UDP broadcast on tap144
 
 ## File guide
 
@@ -71,8 +72,9 @@ Listed bottom-up within each group, which is also a good reading order.
 | File | Purpose |
 |---|---|
 | `udp.c/.h` | UDP header wire format: ports, length, checksum (with the IP pseudo-header; 0 = none); `udp_wrap_in_ip()` builds a complete IP+UDP packet |
-| `udp_socket.c/.h` | UDP socket over a TAP device: `sendto()` sends one datagram, `recvfrom()` waits (with a timeout) for one addressed to our port. No connection, no retransmission |
+| `udp_socket.c/.h` | UDP socket over a TAP device: `sendto()` sends one datagram (unicast, broadcast or multicast; multicast with TTL 1), `recvfrom()` waits (with a timeout) for one to our port and reports the address it was sent to; `join_group`/`leave_group`. No connection, no retransmission |
 | `dns.c/.h` | Builds a DNS "A record" query and extracts the IPv4 addresses from a reply (handles name compression and CNAMEs) |
+| `igmp.c/.h` | Multicast addressing (224.0.0.0/4, group -> `01:00:5e` MAC mapping) and IGMPv2 messages: membership report, leave, query |
 | `icmp.c/.h` | ICMP echo: turns a valid echo request into a reply (so anyone can ping our stack), builds our own echo requests, and parses echo replies |
 
 ### `src/` — IP, Ethernet and the host
@@ -82,10 +84,10 @@ Listed bottom-up within each group, which is also a good reading order.
 | `ipv4.c/.h` | IPv4 header and datagram: parse (with checksum check), serialize, header checksum, the TCP/UDP pseudo-header checksum |
 | `ethernet.c/.h` | Ethernet addresses and frames, ARP messages (parse/serialize), random MAC addresses, a one-line frame summary for debug output |
 | `rarp.c/.h` | RARP (RFC 903, EtherType 0x8035): build a request, answer one from a MAC -> IP table, parse a reply; parse `aa:bb:..` MAC strings |
-| `network_interface.c/.h` | IP ↔ Ethernet: ARP cache (30 s), ARP requests (once per 5 s), queuing datagrams until the reply arrives, answering ARP for our own IP |
-| `tap_host.c/.h` | Our host's connection to a TAP device: `tap_open()` attaches (`IFF_TAP`) and waits until the link is ready; chooses the next hop (on-link or gateway), answers ARP and ping, passes TCP/UDP/ICMP for our IP up. `TAP_DEBUG=1` prints every frame |
+| `network_interface.c/.h` | IP ↔ Ethernet: ARP cache (30 s), ARP requests (once per 5 s), queuing datagrams until the reply arrives, answering ARP for our own IP; a receive filter (our MAC, broadcast, joined multicast MACs) and sending to a fixed MAC without ARP |
+| `tap_host.c/.h` | Our host's connection to a TAP device: `tap_open()` attaches (`IFF_TAP`) and waits until the link is ready; classifies destinations (unicast / broadcast / multicast) and chooses the next hop or fixed MAC, keeps joined multicast groups and speaks IGMPv2, answers ARP and (unicast) ping, passes datagrams for us up. `TAP_DEBUG=1` prints every frame |
 | `tap_adapter.c` | The TCP adapter over a `tap_host` |
-| `router.c/.h` | Routing table, longest-prefix match, TTL decrement and checksum update, forwarding between interfaces |
+| `router.c/.h` | Routing table, longest-prefix match, TTL decrement and checksum update, forwarding between interfaces; never forwards limited broadcast or multicast |
 | `eth_udp_adapter.c` | TCP adapter for the virtual Internet: Ethernet frames from a NetworkInterface, each sent inside a kernel UDP datagram |
 | `address.c/.h` | Hostname/port lookup with `getaddrinfo()`; parses `"ip:port"` strings |
 
@@ -97,6 +99,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `tcp_ipv4.c` | netcat-like client/server over our TCP through a TAP device; options for address, gateway, window, RTO and loss |
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
 | `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
+| `udpcast.c` | Send or receive UDP broadcast and multicast: `udpcast send ADDRESS MESSAGE`, `udpcast recv [-g group ...]`; shows whether each datagram arrived as unicast, broadcast or multicast |
 | `rarpd.c` | RARP server: answers "what is my IP?" for the MACs in its table (`MAC=IP` arguments), working on raw Ethernet frames |
 | `rarp_client.c` | RARP client: broadcasts a request for its MAC and prints the IP a server assigns, retrying once a second |
 | `tcp_eth_udp.c` | Endpoint for the virtual Internet: our TCP, IP, Ethernet and ARP, with frames carried over kernel UDP |
@@ -115,11 +118,13 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_wire.c` | Checksums, IPv4/TCP/Ethernet/ARP round trips, corruption detection, listening mode |
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
 | `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
+| `test_cast.c` | Broadcast, multicast and IGMP in `tap_host` against a fake TAP: MAC mapping, classification, sending without ARP, receive filters, IGMP join/leave/query, no broadcast ping replies |
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
 | `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
+| `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
 | `rarp_t.sh` | Script for `make check-rarp`: RARP between `rarpd` and `rarp_client` over a Linux bridge |
 | `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
 
@@ -127,7 +132,7 @@ Listed bottom-up within each group, which is also a good reading order.
 
 | File | Purpose |
 |---|---|
-| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-rarp` and `check-router` targets |
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-rarp` and `check-router` targets |
 | `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
@@ -194,8 +199,9 @@ is marked `FAILED` (the other checks still run):
 | `test_wire` | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` |
 | `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
 | `test_icmp` | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` |
+| `test_cast` | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` |
 | `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
-| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match` |
+| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` |
 | `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller` |
 | `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
 
@@ -376,7 +382,75 @@ Try it by hand, in two terminals:
 
 Both print every RARP frame they send and receive.
 
-### 7. Manual experiments
+### 7. Broadcast and multicast tests
+
+What is supported:
+
+| Kind | Example address | Ethernet destination | Send | Receive |
+|---|---|---|---|---|
+| Ethernet broadcast (ARP, RARP) | -- | `ff:ff:ff:ff:ff:ff` | yes | yes |
+| Limited IP broadcast | `255.255.255.255` | `ff:ff:ff:ff:ff:ff` | yes, no ARP | yes (UDP) |
+| Subnet (directed) IP broadcast | `169.254.244.255` | `ff:ff:ff:ff:ff:ff` | yes, no ARP | yes (UDP) |
+| IPv4 multicast | `239.1.2.3` | `01:00:5e:01:02:03` | yes, no ARP, TTL 1 | yes (UDP), after joining |
+| All-hosts group | `224.0.0.1` | `01:00:5e:00:00:01` | yes | always (never reported) |
+| IGMPv2 | -- | the group / `224.0.0.2` | report on join, leave on last leave, report when queried | queries answered |
+| Ping to a broadcast or multicast address | -- | -- | -- | ignored, like Linux's default |
+| Router forwarding | -- | -- | limited broadcast and multicast are never forwarded | -- |
+| IPv6 multicast, IGMPv3, multicast routing | -- | -- | no | no (dropped by the MAC filter) |
+
+**`tap_host` against a fake TAP device** -- `build/tests/test_cast` (no root)
+
+| Test case | Checks |
+|---|---|
+| `multicast_mac_mapping` | 224.1.2.3 -> `01:00:5e:01:02:03`; 239.129.2.3 maps to the same MAC (only 23 bits are used); 224.0.0.1 -> `01:00:5e:00:00:01`; the 224.0.0.0/4 boundaries |
+| `classify_destinations` | 255.255.255.255 and 169.254.244.255 are broadcast, another subnet's .255 is unicast, 239.1.2.3 is multicast, 8.8.8.8 is unicast |
+| `send_broadcast_and_multicast_without_arp` | Each goes out as one IPv4 frame to `ff:ff:...` or `01:00:5e:...`, with no ARP request and nothing left waiting for ARP |
+| `receive_broadcast` | UDP to either broadcast address is delivered; another subnet's broadcast, our own reflected broadcast, and TCP to a broadcast address are not |
+| `multicast_receive_filter` | Not delivered before joining; delivered after; a different group sharing the MAC is still rejected; not delivered after leaving; 224.0.0.1 always delivered; joining a non-multicast address fails |
+| `igmp_report_and_leave` | First join sends a report (to the group's MAC and IP, TTL 1, protocol 2, valid checksum); a second join and the first of two leaves send nothing; the last leave sends a leave to 224.0.0.2; corrupted IGMP is rejected |
+| `igmp_answers_queries` | A general query with no groups gets no answer; with two groups it gets two reports; a group-specific query gets exactly one; IGMP is never handed up to the app |
+| `no_reply_to_broadcast_or_multicast_ping` | Echo requests to the subnet broadcast or to a joined group get no reply |
+
+**Router** -- `build/tests/test_network`
+
+| Test case | Checks |
+|---|---|
+| `router_drops_broadcast_and_multicast` | With a default route, 255.255.255.255 and 239.1.2.3 are not forwarded; a unicast datagram is |
+
+**Against the real kernel** -- `make check-cast` (needs `scripts/tap.sh start`)
+
+| Check | Shows |
+|---|---|
+| `our broadcast to 255.255.255.255 -> kernel` | the kernel's socket on 0.0.0.0:5144 receives our limited broadcast |
+| `our broadcast to 169.254.244.255 -> kernel` | ... and our subnet broadcast |
+| `our multicast to 239.1.2.3 -> kernel (which joined)` | the kernel joins the group on tap144 (`IP_ADD_MEMBERSHIP`) and receives ours |
+| `kernel subnet broadcast -> our stack` | `udpcast recv` gets the kernel's broadcast, reported as "to 169.254.244.255 (broadcast)" |
+| `kernel limited broadcast -> our stack` | ... and 255.255.255.255 (sent with `SO_BINDTODEVICE tap144`) |
+| `kernel multicast -> our stack (joined 239.1.2.3)` | after `udpcast recv -g 239.1.2.3` joins, the kernel's multicast arrives |
+| `kernel multicast -> our stack (NOT joined) filtered` | without joining, the same datagram is filtered out |
+| `no reply to a broadcast ping` | `ping -b 169.254.244.255` reaches our stack but gets no reply from 169.254.244.9 |
+
+Run them:
+
+    build/tests/test_cast 2>/dev/null
+    build/tests/test_network 2>/dev/null | grep -E "broadcast|checks"
+    make check-cast
+
+Try it by hand -- every frame, including the IGMP report on join and the leave on exit:
+
+    TAP_DEBUG=1 build/udpcast recv -g 239.1.2.3        # terminal 1: join and listen
+    python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); \
+      s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton('169.254.244.1')); \
+      s.sendto(b'hi group', ('239.1.2.3', 5144))"         # terminal 2: the kernel sends to the group
+
+    build/udpcast recv                                  # terminal 1
+    python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); \
+      s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); \
+      s.sendto(b'hi all', ('169.254.244.255', 5144))"   # terminal 2: the kernel broadcasts
+
+    build/udpcast send 255.255.255.255 "hello everyone" # our broadcast (see it: sudo tcpdump -eni tap144)
+
+### 8. Manual experiments
 
 See every Ethernet frame our stack sends and receives, including the ARP exchange:
 
@@ -418,9 +492,9 @@ The virtual Internet by hand, in three terminals:
     build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
     build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
 
-### 8. Everything at once
+### 9. Everything at once
 
-    make && make check && make check-router && make check-tap && make check-rarp
+    make && make check && make check-router && make check-tap && make check-cast && make check-rarp
 
 ## Troubleshooting
 
@@ -649,6 +723,37 @@ a sequence number, and data that the reply must echo unchanged.
   and the RTT is "now minus the time in the echoed data". Like UDP there is no retransmission:
   a lost request or reply is just counted as loss.
 
+### Broadcast and multicast
+
+**Sending** (`tap_host_send`) first classifies the destination:
+
+    255.255.255.255, or our subnet's .255   -> broadcast:  Ethernet ff:ff:ff:ff:ff:ff
+    224.0.0.0 - 239.255.255.255             -> multicast:  Ethernet 01:00:5e + low 23 bits
+    anything else                           -> unicast:    ARP for it, or for the gateway
+
+Broadcast and multicast MAC addresses are fixed, so no ARP is needed
+(`nic_send_datagram_to`). Multicast is sent with TTL 1, so it stays on the link.
+
+**Receiving** is a two-stage filter, because the Ethernet mapping loses information
+(32 groups share each multicast MAC):
+
+1. `nic_recv_frame` accepts a frame if its destination MAC is ours, broadcast, or a multicast
+   MAC we joined (`nic_join_multicast`, with a count per MAC).
+2. `tap_host_receive` then checks the IP destination: our address; a broadcast address; or a
+   multicast group we are in. Only UDP is delivered for broadcast and multicast (TCP is
+   unicast-only); pings to them are ignored; anything we sent ourselves is dropped.
+
+**Joining a group** (`tap_host_join_group`) adds its MAC to the filter and sends an IGMPv2
+membership report, so that multicast routers (and switches that "snoop" IGMP) know to send
+the group's traffic to this link. The last leave removes the MAC and sends an IGMPv2 leave
+to 224.0.0.2. A membership query from a router gets a report for each matching group.
+Simplifications: reports are sent at once (RFC 2236 spreads them over a random delay and
+suppresses duplicates), and without the IP Router Alert option, which our IPv4 code doesn't
+support. The Linux kernel on tap144 is a host, not a multicast router, so it never queries.
+
+**The router** never forwards 255.255.255.255 (broadcasts stay on their link) or multicast
+(that would need a multicast routing protocol).
+
 ### RARP: asking for your own IP
 
     client (knows only its MAC)                     rarpd (has a MAC -> IP table)
@@ -687,8 +792,9 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
 * **TAP instead of TUN.** CS144 uses a TUN device for its real-Internet tests, so the
   kernel does the link layer and the NetworkInterface/ARP code only runs in the simulated
   checkpoint-7 network. Here our Ethernet and ARP code is on the path for every packet.
-* **Added:** UDP, ICMP echo (answering and sending, with a `ping` app), RARP (server and
-  client over a Linux bridge), a host layer (`tap_host`) with next-hop selection, and `dnsget`.
+* **Added:** UDP, ICMP echo (answering and sending, with a `ping` app), IP broadcast and
+  multicast with IGMPv2 (`udpcast` app), RARP (server and client over a Linux bridge), a host
+  layer (`tap_host`) with next-hop selection, and `dnsget`.
 * **One thread.** The C++ socket runs TCP in a background thread; here TCP runs inside the
   `tcp_socket_*` calls, each looping on `poll()` with a 10 ms timeout.
 * **ByteStream is a ring buffer**, so `bs_peek()` may return less than everything buffered.

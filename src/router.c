@@ -1,4 +1,5 @@
 #include "router.h"
+#include "igmp.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -65,6 +66,9 @@ void router_route( router* r )
         while ( nic_pop_received( r->interfaces[i], &d ) ) {
             if ( d.header.ttl <= 1 ) {
                 continue; /* TTL would reach zero: drop */
+            }
+            if ( d.header.dst == IP_LIMITED_BROADCAST || ip_is_multicast( d.header.dst ) ) {
+                continue; /* broadcasts stay on their link; we don't do multicast routing */
             }
             const route* rt = match( r, d.header.dst );
             if ( !rt ) {

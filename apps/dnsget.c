@@ -71,7 +71,7 @@ int main( int argc, char* argv[] )
         const uint64_t deadline = timestamp_ms() + TIMEOUT_MS;
         while ( timestamp_ms() < deadline ) {
             const ssize_t n = udp_socket_recvfrom(
-              &sock, reply, sizeof reply, &from_ip, &from_port, (int)( deadline - timestamp_ms() ) );
+              &sock, reply, sizeof reply, &from_ip, &from_port, NULL, (int)( deadline - timestamp_ms() ) );
             if ( n < 0 ) {
                 break; /* timed out */
             }

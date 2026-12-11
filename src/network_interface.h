@@ -57,6 +57,12 @@ typedef struct network_interface
     /* datagrams received (a FIFO queue) */
     ipv4_datagram* received;
     size_t rx_head, rx_len, rx_cap;
+
+    /* multicast MAC addresses we accept, besides our own and broadcast (with a join count,
+     * since two IP groups can map to the same MAC) */
+    ethernet_address mcast[32];
+    unsigned mcast_refs[32];
+    size_t mcast_len;
 } network_interface;
 
 void nic_init( network_interface* n,
@@ -68,6 +74,17 @@ void nic_free( network_interface* n );
 
 /* Send an IPv4 datagram to next_hop (an IP on the same link). Takes ownership of dgram's payload. */
 void nic_send_datagram( network_interface* n, ipv4_datagram* dgram, uint32_t next_hop );
+/* Send an IPv4 datagram to a known Ethernet address, without ARP (used for broadcast and
+ * multicast, whose MAC addresses are fixed). Takes ownership of dgram's payload. */
+void nic_send_datagram_to( network_interface* n, ipv4_datagram* dgram, const ethernet_address* dst );
+
+/* Accept (join) or stop accepting (leave) frames sent to this multicast MAC address.
+ * Joins are counted: the address is dropped from the filter after as many leaves. */
+void nic_join_multicast( network_interface* n, const ethernet_address* mac );
+void nic_leave_multicast( network_interface* n, const ethernet_address* mac );
+/* Would this frame destination pass our filter? (our MAC, broadcast, or a joined multicast MAC) */
+bool nic_accepts( const network_interface* n, const ethernet_address* dst );
+
 /* A frame arrived from the link. */
 void nic_recv_frame( network_interface* n, const ethernet_frame* frame );
 /* Time has passed. */

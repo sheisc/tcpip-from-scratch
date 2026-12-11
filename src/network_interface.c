@@ -163,10 +163,52 @@ static void push_received( network_interface* n, ipv4_datagram* d )
     ipv4_datagram_init( d );
 }
 
+void nic_send_datagram_to( network_interface* n, ipv4_datagram* dgram, const ethernet_address* dst )
+{
+    send_ipv4( n, dgram, dst );
+    ipv4_datagram_free( dgram );
+}
+
+static int mcast_find( const network_interface* n, const ethernet_address* mac )
+{
+    for ( size_t i = 0; i < n->mcast_len; ++i ) {
+        if ( ethernet_address_equal( &n->mcast[i], mac ) ) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+void nic_join_multicast( network_interface* n, const ethernet_address* mac )
+{
+    const int i = mcast_find( n, mac );
+    if ( i >= 0 ) {
+        ++n->mcast_refs[i];
+    } else if ( n->mcast_len < sizeof n->mcast / sizeof n->mcast[0] ) {
+        n->mcast[n->mcast_len] = *mac;
+        n->mcast_refs[n->mcast_len++] = 1;
+    }
+}
+
+void nic_leave_multicast( network_interface* n, const ethernet_address* mac )
+{
+    const int i = mcast_find( n, mac );
+    if ( i >= 0 && --n->mcast_refs[i] == 0 ) {
+        n->mcast[i] = n->mcast[n->mcast_len - 1];
+        n->mcast_refs[i] = n->mcast_refs[n->mcast_len - 1];
+        --n->mcast_len;
+    }
+}
+
+bool nic_accepts( const network_interface* n, const ethernet_address* dst )
+{
+    return ethernet_address_equal( dst, &n->ethernet_address ) || ethernet_address_equal( dst, &ETHERNET_BROADCAST )
+           || mcast_find( n, dst ) >= 0;
+}
+
 void nic_recv_frame( network_interface* n, const ethernet_frame* frame )
 {
-    if ( !ethernet_address_equal( &frame->header.dst, &n->ethernet_address )
-         && !ethernet_address_equal( &frame->header.dst, &ETHERNET_BROADCAST ) ) {
+    if ( !nic_accepts( n, &frame->header.dst ) ) {
         return; /* not for us */
     }
 

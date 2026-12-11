@@ -30,14 +30,22 @@ void udp_socket_open( udp_socket* s,
                       uint16_t local_port );
 void udp_socket_close( udp_socket* s );
 
+/* Send one datagram. dst_ip may be unicast, broadcast (255.255.255.255 or the subnet's
+ * broadcast address) or a multicast group; tap_host picks the Ethernet address. */
 void udp_socket_sendto( udp_socket* s, uint32_t dst_ip, uint16_t dst_port, const void* data, size_t len );
 
-/* Wait up to timeout_ms for a datagram to our ip:port. Returns its payload length (truncated
- * to cap) and fills *src_ip and *src_port (either may be NULL), or -1 on timeout. Other
- * traffic (TCP, other ports, bad checksums) is silently dropped. */
+/* Receive datagrams sent to a multicast group (224.0.0.0/4), or stop. Sends IGMP. */
+bool udp_socket_join_group( udp_socket* s, uint32_t group );
+bool udp_socket_leave_group( udp_socket* s, uint32_t group );
+
+/* Wait up to timeout_ms for a datagram to our port, sent to our IP, to a broadcast address,
+ * or to a group we joined. Returns its payload length (truncated to cap) and fills
+ * *src_ip, *src_port and *dst_ip (the address it was sent TO; any may be NULL), or -1 on
+ * timeout. Other traffic (TCP, other ports, bad checksums) is silently dropped. */
 ssize_t udp_socket_recvfrom( udp_socket* s,
                              void* buf,
                              size_t cap,
                              uint32_t* src_ip,
                              uint16_t* src_port,
+                             uint32_t* dst_ip,
                              int timeout_ms );

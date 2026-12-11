@@ -361,6 +361,39 @@ TEST( router_longest_prefix_match )
     }
 }
 
+TEST( router_drops_broadcast_and_multicast )
+{
+    /* Broadcasts stay on their own link, and we don't do multicast routing: even with a
+     * default route, neither is forwarded. A unicast datagram is, as a control. */
+    frame_log logs[2] = { 0 };
+    network_interface nics[2];
+    router r;
+    router_init( &r );
+    for ( int i = 0; i < 2; ++i ) {
+        ethernet_address mac = { { 2, 0, 0, 0, 2, (uint8_t)i } };
+        nic_init( &nics[i], "if", (nic_output_port){ log_fn, &logs[i] }, &mac, 0x0a000001u + (uint32_t)( i << 8 ) );
+        router_add_interface( &r, &nics[i] );
+    }
+    router_add_route( &r, 0, 0, false, 0, 1 ); /* everything -> if1, directly attached */
+
+    deliver( &nics[0], 0x0a000005u, 0xffffffffu, 64 ); /* limited broadcast */
+    deliver( &nics[0], 0x0a000005u, 0xef010203u, 64 ); /* multicast 239.1.2.3 */
+    router_route( &r );
+    CHECK_EQ( logs[1].n, 0 );
+    CHECK_EQ( nics[1].pending_len, 0 );
+
+    deliver( &nics[0], 0x0a000005u, 0x08080808u, 64 ); /* unicast: forwarded (ARP for it) */
+    router_route( &r );
+    CHECK_EQ( logs[1].n, 1 );
+    CHECK( is_arp_request_for( &logs[1].frames[0], 0x08080808u ) );
+
+    router_free( &r );
+    for ( int i = 0; i < 2; ++i ) {
+        log_clear( &logs[i] );
+        nic_free( &nics[i] );
+    }
+}
+
 int main( void )
 {
     RUN( arp_then_send );
@@ -371,5 +404,6 @@ int main( void )
     RUN( refreshes_changed_mac );
     RUN( ignores_arp_reply_for_other_mac );
     RUN( router_longest_prefix_match );
+    RUN( router_drops_broadcast_and_multicast );
     return test_summary( "test_network" );
 }

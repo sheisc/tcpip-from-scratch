@@ -12,7 +12,10 @@
  * tap_host does what a host's IP layer does:
  *   - picks the next hop: the destination itself if it is on our subnet, else the gateway
  *   - answers ARP (inside NetworkInterface) and ICMP echo (ping) on its own
- *   - passes TCP, UDP and other ICMP (e.g. echo replies) addressed to us up to the caller
+ *   - sends broadcast and multicast straight to their fixed MAC addresses (no ARP)
+ *   - keeps the list of multicast groups we joined, and speaks IGMPv2 for them
+ *   - passes datagrams for us up to the caller: TCP, UDP and ICMP sent to our own IP, and
+ *     UDP sent to a broadcast address or to a multicast group we joined
  */
 
 #include "ipv4.h"
@@ -26,6 +29,16 @@
 #define TAP_DFLT_GATEWAY "169.254.244.1"
 #define TAP_DFLT_PREFIX_LEN 24
 
+#define TAP_MAX_GROUPS 16
+
+/* How a destination IP address is delivered on the link. */
+typedef enum
+{
+    TAP_DST_UNICAST,   /* one host: ARP for it (or for the gateway) */
+    TAP_DST_BROADCAST, /* 255.255.255.255 or our subnet's broadcast: ff:ff:ff:ff:ff:ff */
+    TAP_DST_MULTICAST, /* 224.0.0.0/4: 01:00:5e + low 23 bits of the group */
+} tap_dst_kind;
+
 typedef struct
 {
     int fd;
@@ -35,6 +48,10 @@ typedef struct
     uint32_t gateway; /* default router */
     uint64_t last_tick_ms;
     uint64_t frames_in, frames_out, pings_answered;
+    uint32_t groups[TAP_MAX_GROUPS]; /* multicast groups joined */
+    unsigned group_refs[TAP_MAX_GROUPS];
+    size_t n_groups;
+    uint64_t igmp_sent;
 } tap_host;
 
 /* Open TAP device `dev` and return an fd carrying raw Ethernet frames (exits on failure).
@@ -58,5 +75,17 @@ void tap_host_send( tap_host* h, ipv4_datagram* d );
 /* Let real time pass for the ARP cache and pending ARP requests. */
 void tap_host_tick( tap_host* h );
 
-/* The next hop for a destination: itself if on our subnet, otherwise the gateway. */
+/* The next hop for a unicast destination: itself if on our subnet, otherwise the gateway. */
 uint32_t tap_host_next_hop( const tap_host* h, uint32_t dst );
+
+/* Unicast, broadcast (limited 255.255.255.255 or our subnet's), or multicast? */
+tap_dst_kind tap_host_classify( const tap_host* h, uint32_t dst );
+/* Our subnet's broadcast address, e.g. 169.254.244.255 for 169.254.244.9/24. */
+uint32_t tap_host_subnet_broadcast( const tap_host* h );
+
+/* Join / leave a multicast group (224.0.0.0/4). Joining adds the group's MAC to the
+ * receive filter and sends an IGMPv2 membership report; the last leave removes it and
+ * sends an IGMPv2 leave. Joins are counted. Returns false for a non-multicast address. */
+bool tap_host_join_group( tap_host* h, uint32_t group );
+bool tap_host_leave_group( tap_host* h, uint32_t group );
+bool tap_host_in_group( const tap_host* h, uint32_t group );
