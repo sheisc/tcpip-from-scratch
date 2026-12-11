@@ -1,0 +1,22 @@
+# Code style for the C sources (4-space indentation).
+# Apply with: clang-format -i src/*.[ch] apps/*.c tests/*.[ch]
+Language: Cpp
+BasedOnStyle: Mozilla
+IndentWidth: 4
+SortIncludes: Never
+ColumnLimit: 116
+SpacesInParentheses: true
+AlwaysBreakAfterReturnType: None
+AlwaysBreakAfterDefinitionReturnType: None
+BreakBeforeBinaryOperators: All
+AllowShortBlocksOnASingleLine: Always
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterControlStatement: Never
+  AfterFunction: true
+  AfterStruct: true
+  AfterEnum: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false

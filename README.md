@@ -1,0 +1,413 @@
+# CS144 TCP/IP stack in C, over TAP (full Ethernet + real ARP)
+
+A plain C11 TCP/IP stack based on the Stanford CS144 "Minnow" labs, for learning how
+networking works end to end. It talks to the Linux kernel through a **TAP device**, so
+every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
+a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
+
+    our app
+      | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
+      | IPv4                                      + ICMP echo (answers ping)
+      | Ethernet + ARP (network_interface)
+      | tap_host: next hop, demultiplexing
+    TAP fd (/dev/net/tun, IFF_TAP)
+    ----------------------------------------------- kernel
+    tap144 169.254.244.1 (an Ethernet host + our default router) -> NAT -> Internet
+
+| Layer | What | Files |
+|---|---|---|
+| Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, windows), the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
+| Transport | UDP: header, checksum, a socket; DNS lookups as a demo | `udp` `udp_socket` `dns` |
+| Network | IPv4, TCP/UDP-in-IP wrapping, ICMP echo, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `router` |
+| Link | Ethernet frames, ARP, a network interface with an ARP cache | `ethernet` `network_interface` |
+| Host | one TAP port: next-hop choice, ARP/ping handling, handing TCP/UDP up | `tap_host` `tap_adapter` |
+| Glue | single-threaded TCP socket API + event loop | `tcp_socket` |
+
+There is also a second, kernel-independent "wire" for building virtual Internets out of
+several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_eth_udp`,
+`fun_router`), as in CS144 checkpoint 7.
+
+## Quick start
+
+    make                          # build everything into build/
+    make check                    # unit tests (no root, no network)
+    scripts/tap.sh start          # once per boot: create tap144 (asks for sudo)
+    make check-tap                # real kernel + real Internet over tap144
+    build/webget cs144.keithw.org /hello
+
+## File guide
+
+Listed bottom-up within each group, which is also a good reading order.
+
+### `src/` — basic helpers
+
+| File | Purpose |
+|---|---|
+| `util.c/.h` | `die()`, allocation wrappers that exit on failure, `timestamp_ms()`, `random_u32()`, `ip_to_string()`, `MIN`/`MAX` |
+| `bytes.c/.h` | `bytes`: a growable heap buffer (the C stand-in for `std::string`); used for every payload |
+| `wire.c/.h` | Reading/writing big-endian integers (`parser`, `put_u16`, ...) and the Internet checksum (RFC 1071) |
+
+### `src/` — TCP
+
+| File | Purpose |
+|---|---|
+| `byte_stream.c/.h` | Fixed-capacity ring buffer with a writer side (push/close) and a reader side (peek/pop); the capacity is what flow control is built on |
+| `reassembler.c/.h` | Puts out-of-order, overlapping pieces back in order and writes them into a ByteStream |
+| `wrap32.c/.h` | Converts 32-bit on-the-wire sequence numbers to 64-bit absolute positions and back |
+| `tcp_message.c/.h` | The two halves of a segment: `tcp_sender_message` (seqno, SYN, payload, FIN, RST) and `tcp_receiver_message` (ackno, window, RST); `tcp_config`; TCP constants |
+| `tcp_receiver.c/.h` | Turns incoming segments into stream bytes; computes the ackno and window to send back |
+| `tcp_sender.c/.h` | Cuts the outbound stream into segments that fit the window, keeps them until acknowledged, retransmits with exponential backoff |
+| `tcp_peer.c/.h` | One TCP endpoint = sender + receiver: splits incoming segments between them, decides when to send an ACK, decides when the connection is over |
+| `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum; converts between bytes and a `tcp_message` |
+| `tcp_over_ip.c` | `tcp_wrap_in_ip()` / `tcp_unwrap_from_ip()`: TCP message ↔ IPv4 datagram, filtering by address and port, and how a listening server locks onto its first SYN |
+| `tcp_adapter.h` | The adapter interface (fd + read/write/tick) and the four-tuple config, so the TCP socket doesn't care how packets travel |
+| `tcp_socket.c/.h` | Single-threaded TCP socket API (connect, listen, read, write, close) and the `poll()` event loop that drives TCP; optional loss simulation |
+
+### `src/` — UDP and ICMP
+
+| File | Purpose |
+|---|---|
+| `udp.c/.h` | UDP header wire format: ports, length, checksum (with the IP pseudo-header; 0 = none); `udp_wrap_in_ip()` builds a complete IP+UDP packet |
+| `udp_socket.c/.h` | UDP socket over a TAP device: `sendto()` sends one datagram, `recvfrom()` waits (with a timeout) for one addressed to our port. No connection, no retransmission |
+| `dns.c/.h` | Builds a DNS "A record" query and extracts the IPv4 addresses from a reply (handles name compression and CNAMEs) |
+| `icmp.c/.h` | Turns a valid ICMP echo request into an echo reply, so the kernel (or anyone) can ping our stack |
+
+### `src/` — IP, Ethernet and the host
+
+| File | Purpose |
+|---|---|
+| `ipv4.c/.h` | IPv4 header and datagram: parse (with checksum check), serialize, header checksum, the TCP/UDP pseudo-header checksum |
+| `ethernet.c/.h` | Ethernet addresses and frames, ARP messages (parse/serialize), random MAC addresses, a one-line frame summary for debug output |
+| `network_interface.c/.h` | IP ↔ Ethernet: ARP cache (30 s), ARP requests (once per 5 s), queuing datagrams until the reply arrives, answering ARP for our own IP |
+| `tap_host.c/.h` | Our host's connection to a TAP device: opens it (`IFF_TAP`), chooses the next hop (on-link or gateway), answers ARP and ping, passes TCP/UDP for our IP up. `TAP_DEBUG=1` prints every frame |
+| `tap_adapter.c` | The TCP adapter over a `tap_host` |
+| `router.c/.h` | Routing table, longest-prefix match, TTL decrement and checksum update, forwarding between interfaces |
+| `eth_udp_adapter.c` | TCP adapter for the virtual Internet: Ethernet frames from a NetworkInterface, each sent inside a kernel UDP datagram |
+| `address.c/.h` | Hostname/port lookup with `getaddrinfo()`; parses `"ip:port"` strings |
+
+### `apps/`
+
+| File | Purpose |
+|---|---|
+| `webget.c` | HTTP GET over our TCP through `tap144` |
+| `tcp_ipv4.c` | netcat-like client/server over our TCP through a TAP device; options for address, gateway, window, RTO and loss |
+| `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
+| `tcp_eth_udp.c` | Endpoint for the virtual Internet: our TCP, IP, Ethernet and ARP, with frames carried over kernel UDP |
+| `fun_router.c` | A router built from our Router and NetworkInterfaces, one kernel UDP socket per interface |
+
+### `tests/`
+
+| File | Purpose |
+|---|---|
+| `test.h` | Tiny test harness: `TEST`, `RUN`, `CHECK`, `CHECK_EQ`, `CHECK_BYTES` |
+| `test_byte_stream.c` | ByteStream: capacity, close, errors, ring wrap-around, random stress |
+| `test_reassembler.c` | Holes, overlaps, duplicates, capacity limits, the last-piece rule, random shuffles |
+| `test_wrap32.c` | Wrap/unwrap edge cases and random round trips |
+| `test_tcp_receiver.c` | SYN handling, ackno/window, reordering across the 2^32 wrap, FIN, RST |
+| `test_tcp_sender.c` | SYN, segment sizes, retransmission and backoff, zero-window probes, FIN timing, RST |
+| `test_wire.c` | Checksums, IPv4/TCP/Ethernet/ARP round trips, corruption detection, listening mode |
+| `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
+| `test_network.c` | NetworkInterface ARP behaviour and Router longest-prefix match and TTL |
+| `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering |
+| `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
+| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, ping, the kernel's ARP table, kernel TCP client ↔ our server |
+| `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
+
+### Other files
+
+| File | Purpose |
+|---|---|
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap` and `check-router` targets |
+| `scripts/tap.sh` | Creates or removes `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding |
+
+## Build
+
+    make              # library, apps (build/*) and tests (build/tests/*)
+    make clean        # remove build/
+
+## Testing
+
+Unit tests are compiled with AddressSanitizer and UndefinedBehaviorSanitizer.
+
+### 1. Unit tests (no root, no network)
+
+    make check
+
+Runs every test program and prints one summary line each. To see every test case:
+
+    build/tests/test_byte_stream      # ByteStream: capacity, close, ring wrap-around
+    build/tests/test_reassembler      # out-of-order, overlapping, capacity limits
+    build/tests/test_wrap32           # 32-bit seqno <-> 64-bit absolute seqno
+    build/tests/test_tcp_receiver     # ackno, window, SYN/FIN/RST handling
+    build/tests/test_tcp_sender       # segmenting, retransmission, backoff, zero window
+    build/tests/test_wire             # checksums, IPv4/TCP/Ethernet/ARP parse + serialize
+    build/tests/test_udp              # UDP header/checksum, DNS query and reply format
+    build/tests/test_network          # NetworkInterface (ARP) and Router (longest prefix)
+    build/tests/test_tap_host         # ARP, ping and next hop against a fake TAP device
+    build/tests/test_tcp_end_to_end   # two TCP peers, 1 MB each way over a lossy link
+
+If a test fails, its log is in `build/tests/<name>.log`.
+
+### 2. The real kernel and the real Internet, over TAP
+
+Create `tap144` once per boot (the script asks for sudo):
+
+    scripts/tap.sh start
+    ip addr show tap144               # 169.254.244.1/24 with a link/ether MAC address
+
+Then:
+
+    make check-tap
+
+which checks, in order:
+
+| Check | Shows |
+|---|---|
+| `webget` fetches a page from cs144.keithw.org | our TCP + ARP for the gateway + NAT to the Internet |
+| `dnsget` resolves cs144.keithw.org like the system resolver | our UDP over the same path |
+| `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
+| `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
+| a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
+
+Remove the device afterwards with `scripts/tap.sh stop`.
+
+### 3. Virtual Internet on localhost (no root)
+
+    make check-router
+
+Starts `fun_router` and two `tcp_eth_udp` endpoints, sends 100 KB each way through the
+router, and checks the data, ARP and a clean close.
+
+### 4. Manual experiments
+
+See every Ethernet frame our stack sends and receives, including the ARP exchange:
+
+    TAP_DEBUG=1 build/dnsget cs144.keithw.org
+
+    TAP out: dst=ff:ff:ff:ff:ff:ff src=6a:9b:.. type=ARP REQUEST sender=6a:9b:../169.254.244.9 target=00:00:00:00:00:00/169.254.244.1
+    TAP in:  dst=6a:9b:.. src=ba:a3:.. type=ARP REPLY sender=ba:a3:../169.254.244.1 target=6a:9b:../169.254.244.9
+    TAP out: dst=ba:a3:.. src=6a:9b:.. type=IPv4 src=169.254.244.9 dst=8.8.8.8 ttl=128 len=62
+    TAP in:  dst=6a:9b:.. src=ba:a3:.. type=IPv4 src=8.8.8.8 dst=169.254.244.9 ttl=111 len=78
+
+Run a server on our stack and use it from the kernel (two terminals):
+
+    build/tcp_ipv4 -l 0 9090              # our TCP server on 169.254.244.9:9090
+    nc 169.254.244.9 9090                 # the kernel's TCP; type in either window
+    ping 169.254.244.9                    # while the server runs, our ICMP answers
+    ip neigh show dev tap144              # our MAC in the kernel's ARP table
+
+Talk HTTP by hand, or with 20% loss in each direction:
+
+    build/tcp_ipv4 cs144.keithw.org 80    # type a request, then press Enter twice
+    printf 'GET /hello HTTP/1.1\r\nHost: cs144.keithw.org\r\nConnection: close\r\n\r\n' \
+        | build/tcp_ipv4 -Lu 0.2 -Ld 0.2 cs144.keithw.org 80
+
+UDP has no retransmission, so the app has to retry. An on-link address nobody owns shows
+ARP being retried too (a new request after 5 s):
+
+    build/dnsget no-such-host.invalid                         # rcode 3: no such name
+    TAP_DEBUG=1 build/dnsget -s 169.254.244.77 cs144.keithw.org   # 4 attempts, 2 ARP requests
+
+Watch the frames from the kernel's side (while one of the apps runs):
+
+    sudo tcpdump -eni tap144
+
+The virtual Internet by hand, in three terminals:
+
+    build/fun_router interface:stanford:50.0.0.1:9050:127.0.0.1:2050 \
+                     interface:ucla:80.0.0.1:9080:127.0.0.1:2080 \
+                     route:50.0.0.0:8:stanford route:80.0.0.0:8:ucla
+    build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
+    build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
+
+### 5. Everything at once
+
+    make && make check && make check-router && make check-tap
+
+## How it works
+
+### TAP: a virtual Ethernet segment
+
+`tap_host_open()` opens `/dev/net/tun` with `IFF_TAP | IFF_NO_PI` and attaches to `tap144`.
+From then on each `read()` returns exactly one Ethernet frame that the kernel put on the
+segment, and each `write()` puts one frame on it. (With `IFF_TUN` the kernel would hand over
+bare IP packets and do the link layer itself.)
+
+The segment has two hosts:
+
+| | Kernel | Our stack |
+|---|---|---|
+| IP address | 169.254.244.1 (configured by `scripts/tap.sh`) | 169.254.244.9 (`TAP_DFLT_ADDRESS`) |
+| MAC address | fixed for the device (`ip link show tap144`) | random, chosen by each process at start |
+| Role | ordinary host, and our default gateway | ordinary host |
+
+The kernel NATs traffic from 169.254.244.0/24 to its real interface, which is how our stack
+reaches the Internet. When our program exits the TAP link loses carrier and the kernel
+forgets our MAC, so each run starts with a fresh ARP exchange.
+
+### `tap_host`: what the host's IP layer does
+
+**Sending** (`tap_host_send`). Pick the next hop: if the destination is on our /24 it is the
+destination itself, otherwise the gateway (169.254.244.1). Then `nic_send_datagram()`:
+if the next hop's MAC is in the ARP cache the frame goes out at once; otherwise the
+datagram is queued, one broadcast ARP request is sent, and the datagram leaves as soon as
+the reply arrives.
+
+**Receiving** (`tap_host_receive`, once per readable frame):
+
+    read() one frame
+    nic_recv_frame:  dst MAC is ours or broadcast?            no -> drop
+                     ARP?  learn sender IP -> MAC, release queued datagrams,
+                           reply if it asks for our IP
+                     IPv4? parse (header checksum) and queue
+    for each queued datagram:
+                     not for our IP?                          -> drop (we are not a router)
+                     ICMP echo request?                       -> send echo reply (ping)
+                     TCP or UDP?                              -> return it to the caller
+                     anything else (IPv6 frames, ...)         -> ignored
+
+ARP and ping are answered inside this function, so they work whenever an app is running
+its event loop (TCP) or waiting in `recvfrom` (UDP).
+
+### A real ARP exchange, step by step
+
+When `webget` starts, nothing knows anybody's MAC:
+
+1. Our TCP sends a SYN to 171.64.65.14. That is off-subnet, so the next hop is 169.254.244.1.
+   No ARP entry: the SYN is queued and we broadcast "who has 169.254.244.1? tell 169.254.244.9".
+2. The kernel answers with its MAC. It also learns ours from our request.
+3. Our NetworkInterface caches the kernel's MAC and releases the queued SYN in an Ethernet
+   frame addressed to it. The kernel NATs it out to the Internet.
+4. Replies come back to the kernel addressed to 169.254.244.9. If it didn't already know our
+   MAC it would broadcast its own ARP request, which our NetworkInterface answers.
+5. Entries expire after 30 s; both sides then ARP again.
+
+### TCP
+
+**The pieces.** A connection endpoint is a `tcp_peer` = a `tcp_sender` + a `tcp_receiver`.
+Each owns a `byte_stream` (64 000 bytes by default): the sender reads the app's outbound
+bytes from one, the receiver writes reassembled inbound bytes into the other. Every segment
+carries both halves: the sender's data (`tcp_sender_message`: seqno, SYN, payload, FIN, RST)
+and the receiver's feedback (`tcp_receiver_message`: ackno, window).
+
+**The event loop.** There is no background thread. Every `tcp_socket_*` call (`tcp_socket.c`)
+loops on `tcp_socket_step()` until it can return. One step:
+
+1. `poll()` the TAP fd for up to 10 ms.
+2. If a frame arrived: `tap_adapter` passes it through `tap_host_receive()` (ARP, ping handled
+   there) and `tcp_unwrap_from_ip()`; a TCP message goes to `tcp_peer_receive()`.
+3. Advance time: `tcp_peer_tick()` (retransmission timer) and `tap_host_tick()` (ARP expiry).
+
+**Connecting** (`tcp_socket_connect`). The first `tcp_sender_push()` sends a SYN (the window
+is assumed to be 1 until the peer speaks); the loop runs until the SYN is acknowledged.
+A server (`tcp_socket_listen_and_accept`) sets `cfg.listening`: `tcp_unwrap_from_ip()` then
+accepts the first SYN from anyone, records that peer's address and port, and filters on them
+from then on. The server's reply carries its own SYN plus the ACK.
+
+**Sending** (`tcp_socket_write` -> `tcp_sender_push`):
+
+    app bytes -> outbound byte_stream (blocks while full)
+    tcp_sender_push: while (bytes in flight < peer's window):
+        take up to 1000 bytes (TCP_MAX_PAYLOAD_SIZE) that fit the window
+        add SYN on the first segment, FIN once the stream is closed and there is room
+        transmit, keep a copy in the `outstanding` queue, start the timer if stopped
+    tcp_peer: attach our receiver's ackno + window
+    tcp_wrap_in_ip: TCP header + checksum (over the IP pseudo-header), IPv4 header + checksum
+    tap_host_send: next hop, ARP if needed, Ethernet header -> write() to the TAP fd
+
+**Receiving** (`tcp_peer_receive`), for each valid segment:
+
+    sender half   -> tcp_receiver_receive: unwrap32(seqno) -> stream index
+                     -> reassembler_insert: store out-of-order bytes, write contiguous ones
+                     -> inbound byte_stream (the app reads it with tcp_socket_read)
+    receiver half -> tcp_sender_receive: drop fully acknowledged segments from `outstanding`,
+                     reset the RTO, remember the new window
+    then: push more data if the window opened, and send an empty ACK if the segment used
+          sequence numbers
+
+**Reliability.** Only the oldest unacknowledged segment has a timer. If no new ACK arrives
+within the RTO (1 s by default), `tcp_sender_tick()` resends that one segment and doubles the
+RTO (exponential backoff). A new ACK resets the RTO and the retransmission count. When the
+peer's window is 0 the sender still sends one byte (a probe) and retransmits it without backoff.
+
+**Flow control.** The window the receiver advertises is the free space in its inbound
+`byte_stream` (at most 65 535). If the app stops reading, the window shrinks to 0 and the
+sender stops; reading opens it again.
+
+**Sequence numbers.** On the wire they are 32 bits and start at a random ISN; inside, every
+position is a 64-bit absolute number (SYN = 0, first byte = 1). `wrap32()` / `unwrap32()`
+convert, choosing the 64-bit value closest to what we expect next.
+
+**Closing.** `tcp_socket_shutdown_write()` closes the outbound stream; the sender sends FIN once
+all data is out. A peer stays active until both streams are finished and everything is
+acknowledged. The side whose inbound stream ended *last* also lingers for 10 x RTO after
+the last segment it received, so it can re-ACK a retransmitted FIN if its final ACK was lost.
+
+**Not implemented:** congestion control (the sender uses the whole window), RTT measurement
+(the RTO only doubles and resets), TCP options (MSS, window scaling, SACK), fast retransmit,
+delayed ACKs, and explicit states like TIME_WAIT.
+
+### UDP
+
+UDP keeps no state between datagrams, so `udp_socket.c` has no timers or buffers:
+
+    udp_socket_sendto:   payload -> udp_wrap_in_ip (8-byte UDP header: ports, length,
+                         checksum over the pseudo-header; IPv4 header with protocol 17)
+                         -> tap_host_send (next hop, ARP, Ethernet) -> TAP fd
+    udp_socket_recvfrom: poll() + tap_host_receive() frame by frame until a datagram passes
+                         every check, or the timeout expires:
+                         protocol 17? valid UDP length and checksum (0 = none)? our port?
+                         Anything else is dropped (ARP and ping are still answered).
+
+A datagram sent before the gateway's MAC is known waits in the NetworkInterface; the ARP
+reply that releases it is processed inside `recvfrom()`.
+
+Nothing is acknowledged or retransmitted, so a lost datagram is just gone. `dnsget` shows
+what the application has to do instead: it sends one query, waits up to 2 s for a reply that
+comes from the server's port 53 and carries the same random 16-bit query ID, and tries 4
+times. The 4th attempt comes after the NetworkInterface's 5 s ARP timeout, so even a lost
+ARP request gets retried.
+
+### TCP vs UDP in this code
+
+| | TCP | UDP |
+|---|---|---|
+| Header | 20 bytes (`tcp_segment.c`) | 8 bytes (`udp.c`) |
+| State per connection | sender + receiver + two 64 KB streams + retransmission queue | a local port |
+| Lost packet | retransmitted by `tcp_sender_tick` | the app notices (timeout) and retries |
+| Reordering | fixed by the `reassembler` | the app sees datagrams as they arrive |
+| Too fast for the receiver | window shrinks, sender waits | datagrams are dropped |
+| Socket code | `tcp_socket.c`: event loop that must keep running | `udp_socket.c`: one send, or one receive |
+| Checksum | same Internet checksum over the same IP pseudo-header | same |
+
+### The virtual Internet (Ethernet over UDP)
+
+`tcp_eth_udp` and `fun_router` don't use TAP: each process carries its Ethernet frames inside
+ordinary kernel UDP datagrams, so several processes on one machine can form a network with
+any addresses you like. Every packet then has two sets of addresses:
+
+    outer (kernel):  IP 127.0.0.1 -> 127.0.0.1, UDP 2080 -> 9080       "physical" cable
+    inner (ours):    Ethernet MAC -> MAC, IP 80.6.5.4 -> 50.9.8.7, TCP   "virtual" network
+
+`fun_router` has one NetworkInterface and one UDP socket per interface. Each loop iteration:
+`poll()` all sockets; parse each arriving payload as an Ethernet frame and call
+`nic_recv_frame()`; tick every interface (at 5x speed); then `router_route()`, which drops
+datagrams whose TTL would reach 0 or that match no route, otherwise picks the longest
+matching prefix, decrements the TTL, recomputes the checksum and sends the datagram out of
+the chosen interface (to the route's next hop, or directly to the destination). A forwarded
+packet gets a new Ethernet header at every hop; the inner IP addresses stay the same.
+
+## Relation to the C++ CS144 project
+
+* **TAP instead of TUN.** CS144 uses a TUN device for its real-Internet tests, so the
+  kernel does the link layer and the NetworkInterface/ARP code only runs in the simulated
+  checkpoint-7 network. Here our Ethernet and ARP code is on the path for every packet.
+* **Added:** UDP, ICMP echo, a host layer (`tap_host`) with next-hop selection, and `dnsget`.
+* **One thread.** The C++ socket runs TCP in a background thread; here TCP runs inside the
+  `tcp_socket_*` calls, each looping on `poll()` with a 10 ms timeout.
+* **ByteStream is a ring buffer**, so `bs_peek()` may return less than everything buffered.
+* **Reassembler** stores pending bytes in a ring indexed by `stream index % capacity`.
+* **Ownership is explicit**: messages own their payload; `*_free()` releases memory.
+* **IP options** are parsed and dropped. **Loss simulation** (`-Lu`/`-Ld`) lives in `tcp_socket`.
+* Not ported: `tcp_native`, `ip_raw`, the stream-copy helpers, and the C++ test suites
+  one-for-one; `tests/` has new tests covering the same behaviour.

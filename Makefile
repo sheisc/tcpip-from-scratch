@@ -1,0 +1,58 @@
+CC      ?= cc
+CFLAGS  ?= -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror
+SAN     := -fsanitize=address,undefined -fno-omit-frame-pointer
+B       := build
+
+LIB_SRCS := $(wildcard src/*.c)
+APPS     := webget tcp_ipv4 tcp_eth_udp fun_router dnsget
+TESTS    := $(patsubst tests/%.c,%,$(filter-out tests/test.c,$(wildcard tests/test_*.c)))
+
+LIB_OBJS := $(LIB_SRCS:src/%.c=$(B)/obj/%.o)
+SAN_OBJS := $(LIB_SRCS:src/%.c=$(B)/san/%.o)
+
+.PHONY: all apps tests check check-tap check-router clean
+all: apps tests
+
+apps:  $(APPS:%=$(B)/%)
+tests: $(TESTS:%=$(B)/tests/%)
+
+$(B)/obj/%.o: src/%.c $(wildcard src/*.h) | $(B)/obj
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(B)/san/%.o: src/%.c $(wildcard src/*.h) | $(B)/san
+	$(CC) $(CFLAGS) $(SAN) -c $< -o $@
+
+$(B)/libcs144.a: $(LIB_OBJS)
+	ar rcs $@ $^
+
+$(B)/libcs144_san.a: $(SAN_OBJS)
+	ar rcs $@ $^
+
+$(B)/%: apps/%.c $(B)/libcs144.a
+	$(CC) $(CFLAGS) -Isrc $< $(B)/libcs144.a -o $@
+
+# Tests are built with AddressSanitizer + UBSan to catch memory bugs.
+$(B)/tests/%: tests/%.c tests/test.h $(B)/libcs144_san.a | $(B)/tests
+	$(CC) $(CFLAGS) $(SAN) -Isrc $< $(B)/libcs144_san.a -o $@
+
+$(B)/obj $(B)/san $(B)/tests:
+	mkdir -p $@
+
+# Unit tests + in-memory end-to-end TCP test (no network needed).
+check: tests
+	@fail=0; for t in $(TESTS); do \
+	  if $(B)/tests/$$t > $(B)/tests/$$t.log 2>&1; then tail -n1 $(B)/tests/$$t.log; \
+	  else echo "FAILED: $$t (see $(B)/tests/$$t.log)"; tail -n 20 $(B)/tests/$$t.log; fail=1; fi; \
+	done; exit $$fail
+
+# Real devices through tap144 (needs: scripts/tap.sh start): webget, dnsget, ping,
+# the kernel's ARP table, and a kernel TCP client talking to our TCP server.
+check-tap: apps
+	tests/tap_t.sh
+
+# Two endpoints and a router talking over UDP on localhost.
+check-router: apps
+	tests/router_t.sh
+
+clean:
+	rm -rf $(B)
