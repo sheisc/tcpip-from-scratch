@@ -1144,8 +1144,6 @@ no license file, so if you redistribute this project, check that script yourself
 
 ## License
 
-Copyright (C) 2026 Changwei Zou <changwei.zou@canonical.com>
-
 This program is free software; you can redistribute it and/or modify it under the terms of
 the GNU General Public License **version 2 only** (GPL-2.0-only), the license of the Linux
 kernel, as published by the Free Software Foundation. It is distributed in the hope that it
