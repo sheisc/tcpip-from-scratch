@@ -269,6 +269,52 @@ The virtual Internet by hand, in three terminals:
 
     make && make check && make check-router && make check-tap
 
+## Troubleshooting
+
+### `ioctl(TUNSETIFF, tap144) ...: Device or resource busy`
+
+Another program already has `tap144` open. A TAP device accepts **one program at a time**:
+each program *is* the host 169.254.244.9 with its own MAC address, so two can't share it.
+Usually it's a `build/tcp_ipv4 -l ...` server still running in another terminal. To see who:
+
+    for p in /proc/[0-9]*; do ls -l $p/fd 2>/dev/null | grep -q /dev/net/tun \
+        && echo "${p#/proc/}: $(tr '\0' ' ' < $p/cmdline)"; done
+
+Then pick one:
+
+1. **Stop the other program** (Ctrl-C in its terminal), then run yours.
+2. **Use the running server from the kernel side instead** -- that's what it is for:
+
+       nc 169.254.244.9 9090
+
+3. **Run both at once on a second TAP device.** `tapN` uses `169.254.(N+100).0/24`, so
+   `tap145` is `169.254.245.0/24`; tell the app the device, its address and gateway:
+
+       scripts/tap.sh start 145
+       build/tcp_ipv4 -d tap145 -a 169.254.245.9 -g 169.254.245.1 cs144.keithw.org 80
+       scripts/tap.sh stop 145            # when done
+
+   (`webget` and `dnsget` always use `tap144`; only `tcp_ipv4` takes `-d`, `-a` and `-g`.)
+
+### `ioctl(TUNSETIFF, tap144) ...: Operation not permitted`
+
+The device doesn't exist, or belongs to another user. Run `scripts/tap.sh status`; if it is
+missing, `scripts/tap.sh start` creates it owned by you.
+
+### `open /dev/net/tun: No such file or directory`
+
+The kernel's TUN/TAP driver isn't available (common in containers). The container needs
+`/dev/net/tun` and the `NET_ADMIN` capability; this can't be fixed from inside it.
+
+### An app hangs at "connecting..." or `dnsget` gets no reply
+
+Run it with `TAP_DEBUG=1` to see the frames:
+
+* no `TAP in: ... ARP REPLY` from 169.254.244.1: the device or its address is missing --
+  check `scripts/tap.sh status`
+* ARP works but no IPv4 replies come back: NAT or forwarding is missing -- `status` should
+  show both NAT rules and `ip_forward = 1`; `scripts/tap.sh start` adds anything missing
+
 ## How it works
 
 ### TAP: a virtual Ethernet segment
