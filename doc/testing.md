@@ -143,6 +143,7 @@ Each of these has its own page with the test cases, how to run them, and how the
 * [Broadcast and multicast](broadcast-multicast.md) -- `test_cast`, `make check-cast`
 * [tcpdump](tcpdump.md) -- `test_tcpdump`, `make check-tcpdump`
 * [HTTP proxy](http-proxy.md) -- `test_tcp_mux`, `make check-proxy`
+* [Raw sockets (`ip_raw`)](architecture.md#three-ways-to-put-a-packet-on-the-network) -- `make check-raw`
 
 ## 5. Manual experiments
 
@@ -194,4 +195,4 @@ The virtual Internet by hand, in three terminals:
 ## 6. Everything at once
 
     make && make check && make check-router && make check-tap && make check-cast && make check-rarp \
-         && make check-tcpdump && make check-proxy
+         && make check-tcpdump && make check-proxy && make check-raw

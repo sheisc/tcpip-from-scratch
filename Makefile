@@ -5,13 +5,13 @@ SAN     := -fsanitize=address,undefined -fno-omit-frame-pointer
 B       := build
 
 LIB_SRCS := $(wildcard src/*.c)
-APPS     := webget tcp_ipv4 tcp_native tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast tcpdump httpproxy
+APPS     := webget tcp_ipv4 tcp_native tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast tcpdump httpproxy ip_raw
 TESTS    := $(patsubst tests/%.c,%,$(filter-out tests/test.c,$(wildcard tests/test_*.c)))
 
 LIB_OBJS := $(LIB_SRCS:src/%.c=$(B)/obj/%.o)
 SAN_OBJS := $(LIB_SRCS:src/%.c=$(B)/san/%.o)
 
-.PHONY: all apps tests check check-tap check-cast check-tcpdump check-proxy check-router check-rarp clean
+.PHONY: all apps tests check check-tap check-cast check-tcpdump check-proxy check-raw check-router check-rarp clean
 all: apps tests
 
 apps:  $(APPS:%=$(B)/%)
@@ -62,6 +62,10 @@ check-tcpdump: apps
 # The HTTP proxy on our stack: curl, HTTPS tunnels, and apt-get update (needs tap144; sudo for apt).
 check-proxy: apps
 	tests/proxy_t.sh
+
+# ip_raw: our hand-built datagram through a raw socket, byte-checked with our tcpdump (needs sudo).
+check-raw: apps
+	tests/ip_raw_t.sh
 
 # RARP over a Linux bridge with two TAP ports (needs: scripts/rarp_lab.sh start).
 check-rarp: apps

@@ -1,6 +1,6 @@
 # How it works
 
-The core of the stack: two hosts on a virtual Ethernet segment, the TAP device, the host layer, TCP, UDP, many connections at once, and the virtual Internet. Protocol-specific pages: [ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md), [broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md), [HTTP proxy](http-proxy.md). [Back to README](../README.md)
+The core of the stack: two hosts on a virtual Ethernet segment, three ways to put a packet on the network, the TAP device, the host layer, TCP, UDP, many connections at once, and the virtual Internet. Protocol-specific pages: [ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md), [broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md), [HTTP proxy](http-proxy.md). [Back to README](../README.md)
 
 ## Two hosts on a virtual Ethernet segment
 
@@ -139,6 +139,51 @@ and when it exits it goes back to `NO-CARRIER` / `DOWN`, and the kernel forgets 
 (`ip neigh show dev tap144` is empty again).
 
 `br-rarp` and its ports have no IPv4 address on purpose: RARP works below IP.
+
+## Three ways to put a packet on the network
+
+| | Builds the IP header | Handles Ethernet and ARP | Example |
+|---|---|---|---|
+| Our stack, over TAP | our code | our code | `webget`, `ping`, `httpproxy` |
+| A raw socket | our code | the kernel | `ip_raw` |
+| An ordinary socket | the kernel | the kernel | `tcp_native`, `curl` |
+
+`ip_raw` is the middle row. It builds an IPv4 + UDP datagram with this project's code
+(`udp_wrap_in_ip`, `ipv4_datagram_serialize`) and sends it through
+`socket(AF_INET, SOCK_RAW, IPPROTO_RAW)`, which means "my data already starts with an IP header".
+
+    sudo build/ip_raw -x 127.0.0.1 9300 "hello from ip_raw"
+    sent 45-byte IPv4 datagram: 127.0.0.1.48579 > 127.0.0.1.9300: UDP, length 17 (id 19792, ttl 64)
+    	0x0000:  4500 002d 4d50 4000 4011 ef6d 7f00 0001
+    	0x0010:  7f00 0001 bdc3 2454 0019 8ba5 6865 6c6c
+    	0x0020:  6f20 6672 6f6d 2069 705f 7261 77
+
+The kernel routes the datagram and does ARP and Ethernet, but leaves it almost untouched. From
+`raw(7)`, the fields it changes:
+
+| IP header field | Changed by the kernel |
+|---|---|
+| checksum | always filled in |
+| source address | filled in when zero |
+| packet ID | filled in when zero |
+| total length | always filled in |
+
+`ip_raw` sets all four itself, correctly, so the datagram on the wire is exactly the one it built
+(`make check-raw` checks this byte for byte).
+
+By default the source address is the one the kernel would use for that destination (found by
+"connecting" a UDP socket, which sends nothing). A raw socket could claim any address; `-s`
+overrides it, so use it only on networks you control.
+
+Raw sockets need `CAP_NET_RAW`: run `ip_raw` with sudo.
+
+**Tests** -- `make check-raw`
+
+| Check | Shows |
+|---|---|
+| `kernel UDP socket received our datagram` | `nc -u -l 127.0.0.1 9300` gets the message: the kernel accepted our IP and UDP checksums |
+| `bytes on the wire identical to the bytes we built` | our `tcpdump -x` on `lo` shows exactly the bytes `ip_raw -x` printed |
+| `kernel routed it through tap144 to our stack` | sent to 169.254.244.9, it leaves the kernel through tap144 and `udpcast recv` on our stack receives it |
 
 ## The TAP device in code
 

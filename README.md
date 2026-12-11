@@ -108,7 +108,7 @@ Then:
 | Page | What's in it |
 |---|---|
 | [Building and testing](doc/testing.md) | `make`, the unit tests, the live tests (`make check-*`), manual experiments |
-| [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, TAP, the host layer, TCP, UDP, many connections at once, the virtual Internet |
+| [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, three ways to send a packet (TAP, raw socket, ordinary socket), the host layer, TCP, UDP, many connections at once, the virtual Internet |
 | [ARP and RARP](doc/arp-rarp.md) | a real ARP exchange step by step; RARP server and client; their tests |
 | [ICMP and ping](doc/icmp-ping.md) | answering and sending pings; tests |
 | [Broadcast and multicast](doc/broadcast-multicast.md) | IP broadcast, multicast, IGMPv2, `udpcast`; tests |

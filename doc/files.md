@@ -67,6 +67,7 @@ Listed bottom-up within each group, which is also a good reading order.
 |---|---|
 | `webget.c` | HTTP GET over our TCP through `tap144` |
 | `tcp_ipv4.c` | netcat-like client/server over our TCP through a TAP device; options for address, gateway, window, RTO and loss |
+| `ip_raw.c` | Builds an IPv4 + UDP datagram with our code and sends it through a raw socket (`SOCK_RAW`, `IPPROTO_RAW`): the kernel routes it unchanged; needs sudo |
 | `tcp_native.c` | The same netcat, but on the kernel's own TCP (ordinary sockets): the reference peer for `tcp_ipv4`, in either direction |
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
 | `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
@@ -102,6 +103,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP ↔ our TCP in both directions (with `tcp_native`) |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
 | `proxy_t.sh` | Script for `make check-proxy`: curl over HTTP and HTTPS, a 1.8 MB download compared with a direct one, parallel requests, error responses, `apt-get update` |
+| `ip_raw_t.sh` | Script for `make check-raw`: a kernel UDP socket receives `ip_raw`'s datagram, the bytes on the wire match the bytes built, and it reaches our stack through tap144 |
 | `tcpdump_t.sh` | Script for `make check-tcpdump`: live capture on tap144, compared line by line with the system tcpdump, pcap files exchanged both ways, `-c` with a filter |
 | `rarp_t.sh` | Script for `make check-rarp`: RARP between `rarpd` and `rarp_client` over a Linux bridge |
 | `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
@@ -110,7 +112,7 @@ Listed bottom-up within each group, which is also a good reading order.
 
 | File | Purpose |
 |---|---|
-| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-proxy`, `check-rarp` and `check-router` targets |
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-proxy`, `check-raw`, `check-rarp` and `check-router` targets |
 | `README.md` | Overview, quick start, links to these pages, credits, license |
 | `doc/testing.md` | Building and testing: unit tests, live tests, manual experiments |
 | `doc/architecture.md` | How it works: TAP, the host layer, TCP, UDP, `tcp_mux`, the virtual Internet |
