@@ -6,7 +6,8 @@ every packet is a complete **Ethernet frame**: our stack and the kernel are two 
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
 It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
 (with IGMPv2), and run RARP (MAC -> IP) over a real software Ethernet switch. It also
-includes its own `tcpdump`, built on the same parsers, whose output matches the real one.
+includes its own `tcpdump`, built on the same parsers, whose output matches the real one,
+and an HTTP proxy that lets `apt update` and `curl` run over our TCP.
 
     our app
       | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
@@ -24,7 +25,7 @@ includes its own `tcpdump`, built on the same parsers, whose output matches the 
 | Network | IPv4 (unicast, broadcast, multicast), TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), IGMPv2, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `igmp` `router` |
 | Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |
 | Host | one TAP port: next-hop choice, broadcast/multicast delivery, group membership, ARP/ping/IGMP handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
-| Glue | single-threaded TCP socket API + event loop | `tcp_socket` |
+| Glue | single-threaded TCP socket API + event loop; many connections at once on one address | `tcp_socket` `tcp_mux` |
 | Tools | a tcpdump: capture (AF_PACKET), decode, filter, pcap files | `pcap` `dissect` `filter` |
 
 There is also a second, kernel-independent "wire" for building virtual Internets out of
@@ -41,6 +42,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
     build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
     build/udpcast send 169.254.244.255 hello   # a UDP broadcast on tap144
     sudo build/tcpdump -i tap144 -n            # watch it all (our own tcpdump)
+    build/httpproxy &                          # then: sudo apt -o Acquire::http::Proxy=http://169.254.244.9:3128/ update
 
 ## File guide
 
@@ -68,6 +70,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum; converts between bytes and a `tcp_message` |
 | `tcp_over_ip.c` | `tcp_wrap_in_ip()` / `tcp_unwrap_from_ip()`: TCP message ↔ IPv4 datagram, filtering by address and port, and how a listening server locks onto its first SYN |
 | `tcp_adapter.h` | The adapter interface (fd + read/write/tick) and the four-tuple config, so the TCP socket doesn't care how packets travel |
+| `tcp_mux.c/.h` | Many TCP connections over one `tap_host`: routes each segment by its four-tuple, listening ports that keep accepting, connect from a free port, non-blocking read/write, `mux_pump` (connection to connection without a buffer), window updates, RST for unknown connections, abort after 8 retransmissions |
 | `tcp_socket.c/.h` | Single-threaded TCP socket API (connect, listen, read, write, close) and the `poll()` event loop that drives TCP; optional loss simulation |
 
 ### `src/` — UDP and ICMP
@@ -111,6 +114,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
 | `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
 | `udpcast.c` | Send or receive UDP broadcast and multicast: `udpcast send ADDRESS MESSAGE`, `udpcast recv [-g group ...]`; shows whether each datagram arrived as unicast, broadcast or multicast |
+| `httpproxy.c` | HTTP proxy on our stack (`169.254.244.9:3128`): `GET http://...` forwarding and `CONNECT` tunnels for HTTPS, many sessions in one event loop, one log line per request |
 | `tcpdump.c` | A tcpdump: live capture on any interface through an `AF_PACKET` socket (needs sudo), or `-r` a pcap file; `-c -e -n -S -t -tt -x -xx -p -U -w`; filter expressions; capture statistics on Ctrl-C |
 | `rarpd.c` | RARP server: answers "what is my IP?" for the MACs in its table (`MAC=IP` arguments), working on raw Ethernet frames |
 | `rarp_client.c` | RARP client: broadcasts a request for its MAC and prints the IP a server assigns, retrying once a second |
@@ -131,6 +135,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
 | `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
 | `test_cast.c` | Broadcast, multicast and IGMP in `tap_host` against a fake TAP: MAC mapping, classification, sending without ARP, receive filters, IGMP join/leave/query, no broadcast ping replies |
+| `test_tcp_mux.c` | Two of our stacks back to back over a socketpair: concurrent connections, RST for a closed port, giving up after retransmissions, a 300 KB relay through `mux_pump`, abort |
 | `test_tcpdump.c` | tcpdump's output for frames like our stack's (expected lines taken from the system tcpdump), hex dumps, filters and syntax errors, pcap round trips and other byte orders |
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
@@ -138,6 +143,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
+| `proxy_t.sh` | Script for `make check-proxy`: curl over HTTP and HTTPS, a 1.8 MB download compared with a direct one, parallel requests, error responses, `apt-get update` |
 | `tcpdump_t.sh` | Script for `make check-tcpdump`: live capture on tap144, compared line by line with the system tcpdump, pcap files exchanged both ways, `-c` with a filter |
 | `rarp_t.sh` | Script for `make check-rarp`: RARP between `rarpd` and `rarp_client` over a Linux bridge |
 | `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
@@ -146,7 +152,7 @@ Listed bottom-up within each group, which is also a good reading order.
 
 | File | Purpose |
 |---|---|
-| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-rarp` and `check-router` targets |
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-proxy`, `check-rarp` and `check-router` targets |
 | `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
@@ -214,6 +220,7 @@ is marked `FAILED` (the other checks still run):
 | `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
 | `test_icmp` | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` |
 | `test_cast` | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` |
+| `test_tcp_mux` | `three_concurrent_connections`, `reset_for_closed_port`, `gives_up_after_retransmissions`, `pump_relays_data_and_fin`, `abort_sends_rst` |
 | `test_tcpdump` | `prints_arp_and_rarp`, `prints_icmp_udp_igmp`, `prints_dns`, `prints_tcp_with_relative_sequence_numbers`, `prints_unknown_ethertype_as_hex`, `hex_dump_format`, `filter_primitives_and_logic`, `filter_syntax_errors`, `pcap_roundtrip_and_byte_orders` |
 | `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
 | `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` |
@@ -503,7 +510,36 @@ Run them:
     build/tests/test_tcpdump 2>/dev/null
     make check-tcpdump
 
-### 9. Manual experiments
+### 9. HTTP proxy tests (apt, curl)
+
+**Many connections at once** -- `build/tests/test_tcp_mux` (no root: two of our stacks wired
+back to back through a socketpair, so ARP, handshakes, data and resets all really happen)
+
+| Test case | Checks |
+|---|---|
+| `three_concurrent_connections` | Three clients connect to one listening port from different local ports; each message arrives on the matching server-side connection; replies and FINs; everything is freed afterwards |
+| `reset_for_closed_port` | Connecting to a port nobody listens on gets a RST, and the connection fails at once |
+| `gives_up_after_retransmissions` | With a silent peer, the connection is aborted once its SYN has been retransmitted more than 8 times |
+| `pump_relays_data_and_fin` | 300 KB through a relay that only uses `mux_pump` (no buffer of its own), intact, with the FIN passed along |
+| `abort_sends_rst` | `mux_abort` sends a RST and the peer's connection fails |
+
+**The proxy on the real Internet** -- `make check-proxy` (needs `scripts/tap.sh start`; sudo for apt)
+
+| Check | Shows |
+|---|---|
+| `HTTP GET` | `curl -x http://169.254.244.9:3128 http://cs144.keithw.org/hello` prints `Hello, CS144!` |
+| `HTTPS CONNECT tunnel` | an HTTPS page from www.google.com through a `CONNECT` tunnel |
+| `1.8 MB download identical to a direct one` | the SHA-256 of `Packages.gz` via the proxy equals a direct download |
+| `4 parallel requests` | four downloads at once, all through our TCP |
+| `error responses (502, 400)` | unknown host -> `502 Bad Gateway`; a request without an absolute URI -> `400 Bad Request` |
+| `apt-get update` | apt fetches every source through the proxy (HTTP via `GET`, HTTPS via `CONNECT`) and succeeds |
+
+Run them:
+
+    build/tests/test_tcp_mux 2>/dev/null
+    make check-proxy                     # SKIP_APT=1 make check-proxy skips the apt step
+
+### 10. Manual experiments
 
 See every Ethernet frame our stack sends and receives, including the ARP exchange:
 
@@ -545,10 +581,10 @@ The virtual Internet by hand, in three terminals:
     build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
     build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
 
-### 10. Everything at once
+### 11. Everything at once
 
     make && make check && make check-router && make check-tap && make check-cast && make check-rarp \
-         && make check-tcpdump
+         && make check-tcpdump && make check-proxy
 
 ## Using tcpdump
 
@@ -579,6 +615,37 @@ Filter expressions: `arp rarp ip ip6 icmp igmp tcp udp`, `[src|dst] host ADDR`,
 `and`/`&&`, `or`/`||`, `not`/`!` and parentheses (`and` binds tighter than `or`).
 Not supported: byte offsets (`tcp[13] & 2 != 0`), `net`, `portrange`, `less`/`greater`,
 `vlan`, full IPv6 decoding, pcapng files, and other link types than Ethernet.
+
+## Using the HTTP proxy (apt, curl)
+
+`apt` and `curl` use the kernel's own TCP/IP, which goes out through `eth0` -- they can't be
+pointed at `tap144` directly. Instead, run a proxy *on our stack* and tell them to use it:
+
+    build/httpproxy                     # terminal 1: listens on 169.254.244.9:3128, logs requests
+
+    # terminal 2:
+    sudo apt -o Acquire::http::Proxy=http://169.254.244.9:3128/ \
+             -o Acquire::https::Proxy=http://169.254.244.9:3128/ update
+    curl -x http://169.254.244.9:3128 http://cs144.keithw.org/hello
+    curl -x http://169.254.244.9:3128 https://www.google.com/
+
+Every request then makes two TCP connections, both run by our code:
+
+    apt --(kernel TCP)--> tap144 --> our TCP :3128 --> httpproxy --> our TCP --> tap144 --> kernel NAT --> eth0 --> mirror
+
+The proxy prints one line per request, e.g.
+
+    169.254.244.1:46242 GET http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/by-hash/SHA256/862b... -> HTTP/1.1 200 OK, 1549732 bytes in 9.9 s
+    169.254.244.1:46264 CONNECT apt.llvm.org:443 -> 200 tunnel, 5896 bytes in 23.3 s
+
+To make apt always use it, put the two settings in `/etc/apt/apt.conf.d/99cs144-proxy`
+(`Acquire::http::Proxy "http://169.254.244.9:3128/";`, same for `https`) -- but then
+`apt` only works while `build/httpproxy` is running, so remove the file afterwards.
+
+Limits: about 150-200 KB/s per connection (530 KB/s directly from the same mirror), because
+our TCP has no window scaling (at most 64 KB in flight per round trip) and advertises no MSS;
+one request per client connection (`Connection: close`); host names are resolved by the
+kernel's resolver; no proxy authentication.
 
 ## Troubleshooting
 
@@ -640,6 +707,11 @@ frame*, apparently written to its own capture socket. Piping its output avoids t
     tcpdump -n -r - < x.pcap | cat
 
 Our `build/tcpdump` has no such profile.
+
+### `apt` or `curl` through the proxy: "Could not connect to 169.254.244.9:3128"
+
+The proxy isn't running, or another program holds `tap144` (only one at a time -- see above),
+so `httpproxy` exited at start. Run `build/httpproxy` in its own terminal and keep it open.
 
 ### An app hangs at "connecting..." or `dnsget` gets no reply
 
@@ -856,6 +928,39 @@ support. The Linux kernel on tap144 is a host, not a multicast router, so it nev
 **The router** never forwards 255.255.255.255 (broadcasts stay on their link) or multicast
 (that would need a multicast routing protocol).
 
+### Many connections at once: `tcp_mux`
+
+`tcp_socket.c` gives one process one connection. `tcp_mux` keeps a table of `mux_conn`s on a
+single `tap_host`, each with its own four-tuple and `tcp_peer`:
+
+    mux_step():  poll the TAP fd, then for each frame:
+                   tap_host_receive -> IPv4 -> TCP segment (checksum checked)
+                   find the connection with (our ip:port, their ip:port)
+                     found                          -> tcp_peer_receive
+                     SYN to a listening port        -> new connection (mux_accept hands it out)
+                     anything else (not RST)        -> reply with RST
+                 tick every connection (retransmissions; abort after 8 in a row)
+                 free connections the app released once TCP has finished (FINs, lingering)
+
+Reads and writes only touch a connection's byte streams, so nothing blocks. `mux_pump(a, b)`
+moves bytes from `a`'s inbound stream straight into `b`'s outbound stream and passes the FIN
+along -- the whole data path of a proxy. Because our TCP only reports its window when it
+sends something, `mux_read`/`mux_pump` send a **window update** when they free up a nearly
+full receive buffer, so the sender doesn't sit waiting for its persist timer.
+
+### The HTTP proxy
+
+Each client connection is a small state machine in one event loop:
+
+1. **Reading the request** until the blank line ending the head.
+2. `GET http://host/path`: resolve the host, `mux_connect`, and forward `GET /path` with the
+   headers rewritten (`Proxy-Connection`/`Connection`/`Keep-Alive` removed, `Connection: close`
+   added). `CONNECT host:443`: connect, then reply `200 Connection established`.
+3. **Relaying**: `mux_pump` in both directions until all data is delivered both ways; then
+   both connections are released (and finish closing on their own).
+
+Errors become HTTP responses (`400`, `502`, `431`); a session idle for 2 minutes is dropped.
+
 ### tcpdump: how capturing works
 
 `socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL))` gives a socket that receives a copy of every
@@ -915,7 +1020,8 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
   checkpoint-7 network. Here our Ethernet and ARP code is on the path for every packet.
 * **Added:** UDP, ICMP echo (answering and sending, with a `ping` app), IP broadcast and
   multicast with IGMPv2 (`udpcast` app), RARP (server and client over a Linux bridge), a host
-  layer (`tap_host`) with next-hop selection, `dnsget`, and a `tcpdump`.
+  layer (`tap_host`) with next-hop selection, many TCP connections per process (`tcp_mux`),
+  `dnsget`, a `tcpdump`, and an HTTP proxy that carries `apt update`.
 * **One thread.** The C++ socket runs TCP in a background thread; here TCP runs inside the
   `tcp_socket_*` calls, each looping on `poll()` with a 10 ms timeout.
 * **ByteStream is a ring buffer**, so `bs_peek()` may return less than everything buffered.
