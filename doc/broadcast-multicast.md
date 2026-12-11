@@ -23,12 +23,18 @@ Broadcast and multicast MAC addresses are fixed, so no ARP is needed
    unicast-only); pings to them are ignored; anything we sent ourselves is dropped.
 
 **Joining a group** (`tap_host_join_group`) adds its MAC to the filter and sends an IGMPv2
-membership report, so that multicast routers (and switches that "snoop" IGMP) know to send
-the group's traffic to this link. The last leave removes the MAC and sends an IGMPv2 leave
-to 224.0.0.2. A membership query from a router gets a report for each matching group.
+membership report, so that multicast routers (and switches that "snoop" IGMP) know to send the
+group's traffic to this link.
+
+The last leave removes the MAC and sends an IGMPv2 leave to 224.0.0.2.
+
+A membership query from a router gets a report for each matching group.
+
 Simplifications: reports are sent at once (RFC 2236 spreads them over a random delay and
 suppresses duplicates), and without the IP Router Alert option, which our IPv4 code doesn't
-support. The Linux kernel on tap144 is a host, not a multicast router, so it never queries.
+support.
+
+The Linux kernel on tap144 is a host, not a multicast router, so it never queries.
 
 **The router** never forwards 255.255.255.255 (broadcasts stay on their link) or multicast
 (that would need a multicast routing protocol).

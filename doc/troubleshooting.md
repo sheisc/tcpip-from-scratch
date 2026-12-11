@@ -4,8 +4,11 @@ Common errors and what to do about them. [Back to README](../README.md)
 
 ## `ioctl(TUNSETIFF, tap144) ...: Device or resource busy`
 
-Another program already has `tap144` open. A TAP device accepts **one program at a time**:
-each program *is* the host 169.254.244.9 with its own MAC address, so two can't share it.
+Another program already has `tap144` open.
+
+A TAP device accepts **one program at a time**: each program *is* the host 169.254.244.9 with
+its own MAC address, so two can't share it.
+
 Usually it's a `build/tcp_ipv4 -l ...` server still running in another terminal. To see who:
 
     for p in /proc/[0-9]*; do ls -l $p/fd 2>/dev/null | grep -q /dev/net/tun \
@@ -39,9 +42,10 @@ The kernel's TUN/TAP driver isn't available (common in containers). The containe
 
 ## `br-rarp is missing` or `ioctl(TUNSETIFF, tap-rarp-...)` fails
 
-The RARP lab isn't set up: run `scripts/rarp_lab.sh start`. As with `tap144`, each of its
-TAP ports can be used by one program at a time: `rarpd` on `tap-rarp-srv`, `rarp_client` on
-`tap-rarp-cli`.
+The RARP lab isn't set up: run `scripts/rarp_lab.sh start`.
+
+As with `tap144`, each of its TAP ports can be used by one program at a time: `rarpd` on
+`tap-rarp-srv`, `rarp_client` on `tap-rarp-cli`.
 
 ## `tcpdump: socket(AF_PACKET): Operation not permitted (run with sudo)`
 
@@ -50,10 +54,13 @@ with `-r` needs no privileges.
 
 ## The system `/usr/bin/tcpdump` prints nothing, or injects text into the network
 
-Ubuntu confines `/usr/bin/tcpdump` with AppArmor. In testing, when its output went to a
-file it isn't allowed to write (for example under `/tmp/...` or a tool's capture file), it
-printed nothing at all -- and once its error message even appeared *on tap144 as an Ethernet
-frame*, apparently written to its own capture socket. Piping its output avoids this:
+Ubuntu confines `/usr/bin/tcpdump` with AppArmor.
+
+In testing, when its output went to a file it isn't allowed to write (for example under
+`/tmp/...` or a tool's capture file), it printed nothing at all -- and once its error message
+even appeared *on tap144 as an Ethernet frame*, apparently written to its own capture socket.
+
+Piping its output avoids this:
 
     sudo tcpdump -i tap144 -n | cat            # instead of: sudo tcpdump -i tap144 -n > file
     sudo tcpdump -i tap144 -w - | cat > x.pcap

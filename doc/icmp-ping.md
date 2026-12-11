@@ -4,18 +4,23 @@ Our stack answers pings, and `build/ping` sends them. [Back to README](../README
 
 ## How it works
 
-ICMP rides directly on IP (protocol 1), with no ports. An echo message is: type (8 request,
-0 reply), code 0, a checksum over the whole ICMP message (no pseudo-header), an identifier,
-a sequence number, and data that the reply must echo unchanged.
+ICMP rides directly on IP (protocol 1), with no ports.
+
+An echo message is: type (8 request, 0 reply), code 0, a checksum over the whole ICMP message
+(no pseudo-header), an identifier, a sequence number, and data that the reply must echo
+unchanged.
 
 * **Answering** (`icmp_make_echo_reply`, called from `tap_host_receive`): validate the request,
   copy it, change the type to 0, recompute the checksum, swap the IP addresses, send it.
 * **Sending** (`apps/ping.c`): every interval, `icmp_make_echo_request` builds a request whose
-  first 8 data bytes are the send time, and `tap_host_send` sends it (ARP for the gateway first,
-  if needed). Replies come back through `tap_host_receive`; `icmp_parse_echo_reply` checks the
-  checksum, the identifier (random per run, so other pings are ignored) and the source address,
-  and the RTT is "now minus the time in the echoed data". Like UDP there is no retransmission:
-  a lost request or reply is just counted as loss.
+first 8 data bytes are the send time, and `tap_host_send` sends it (ARP for the gateway first,
+if needed).
+
+Replies come back through `tap_host_receive`; `icmp_parse_echo_reply` checks the checksum, the
+identifier (random per run, so other pings are ignored) and the source address, and the RTT is
+"now minus the time in the echoed data".
+
+Like UDP there is no retransmission: a lost request or reply is just counted as loss.
 
 ## Tests
 

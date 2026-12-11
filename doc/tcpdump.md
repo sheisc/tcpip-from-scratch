@@ -29,25 +29,31 @@ in the same format as the real tcpdump. Capturing needs root; reading files does
 Filter expressions: `arp rarp ip ip6 icmp igmp tcp udp`, `[src|dst] host ADDR`,
 `[src|dst] port N`, `ether [src|dst] host MAC`, `broadcast`, `multicast`, combined with
 `and`/`&&`, `or`/`||`, `not`/`!` and parentheses (`and` binds tighter than `or`).
-Not supported: byte offsets (`tcp[13] & 2 != 0`), `net`, `portrange`, `less`/`greater`,
-`vlan`, full IPv6 decoding, pcapng files, and other link types than Ethernet.
+
+Not supported: byte offsets (`tcp[13] & 2 != 0`), `net`, `portrange`, `less`/`greater`, `vlan`,
+full IPv6 decoding, pcapng files, and other link types than Ethernet.
 
 ## How capturing works
 
 `socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL))` gives a socket that receives a copy of every
 frame on the interface it is bound to (`bind` with the interface index), in both directions,
-Ethernet header included. This is what libpcap does underneath the real tcpdump. Each
-`recv` returns one frame (`MSG_TRUNC` reports its real length), `ioctl(SIOCGSTAMP)` gives the
-kernel's receive timestamp, `PACKET_ADD_MEMBERSHIP` with `PACKET_MR_PROMISC` turns on
+Ethernet header included.
+
+This is what libpcap does underneath the real tcpdump.
+
+Each `recv` returns one frame (`MSG_TRUNC` reports its real length), `ioctl(SIOCGSTAMP)` gives
+the kernel's receive timestamp, `PACKET_ADD_MEMBERSHIP` with `PACKET_MR_PROMISC` turns on
 promiscuous mode, and `getsockopt(PACKET_STATISTICS)` reports drops at the end.
 
 Each frame then goes through `dissect()` (find the layers, without rejecting bad checksums --
 a sniffer must show what's really on the wire), the filter, and `dissect_print()`.
 
 **Relative TCP sequence numbers** follow tcpdump's rule exactly: only segments with the ACK
-flag take part; the first one seen for a conversation (or any SYN) is printed as is and
-records two base numbers; later segments print their sequence and ack numbers minus those
-bases. Which base applies to which direction is decided by comparing the port numbers.
+flag take part; the first one seen for a conversation (or any SYN) is printed as is and records
+two base numbers; later segments print their sequence and ack numbers minus those bases.
+
+Which base applies to which direction is decided by comparing the port numbers.
+
 So a capture that starts mid-connection shows `ack <absolute>` once, then `seq 0:66`-style
 numbers -- just as the real tool does.
 
@@ -80,9 +86,9 @@ output in the unit test was produced by the real tool, and the live test runs bo
 | `system -w file read by ours` | ... and the other way round |
 | `-c 2 with filter 'icmp'` | Exactly two ICMP lines, then it exits by itself |
 
-During development the two tools were also compared on 4 capture files x 8 output modes
-(`-n`, `-t`, `-tt`, `-e`, `-S`, `-x`, `-xx`, `-e -x`) and 16 filters, including partial
-captures, RARP and malformed frames; everything matches except IPv6, which we decode only briefly.
+During development the two tools were also compared on 4 capture files x 8 output modes (`-n`,
+`-t`, `-tt`, `-e`, `-S`, `-x`, `-xx`, `-e -x`) and 16 filters, including partial captures, RARP
+and malformed frames; everything matches except IPv6, which we decode only briefly.
 
 Run them:
 

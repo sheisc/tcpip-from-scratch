@@ -1,15 +1,25 @@
 # tcpip-from-scratch
 
-A TCP/IP stack written from scratch in plain C11, over TAP (full Ethernet + real ARP), for
-learning how networking works end to end. Its design follows the Stanford CS144 lab project
-(called *Minnow* in earlier offerings and *imp* in the 2026 version this code follows; see
-[Credits](#credits)). It talks to the Linux kernel through a **TAP device**, so
-every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
-a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
-It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
-(with IGMPv2), and run RARP (MAC -> IP) over a real software Ethernet switch. It also
-includes its own `tcpdump`, built on the same parsers, whose output matches the real one,
-and an HTTP proxy that lets `apt update` and `curl` run over our TCP.
+A TCP/IP stack written from scratch in plain C11, for learning how networking works end to end.
+
+Its design follows the Stanford CS144 lab project (called *Minnow* in earlier offerings and
+*imp* in the 2026 version this code follows; see [Credits](#credits)).
+
+It talks to the Linux kernel through a **TAP device**, so every packet is a complete
+**Ethernet frame**.
+
+Our stack and the kernel are two hosts on a virtual Ethernet segment, and they find each
+other's MAC addresses with **real ARP**.
+
+It can also:
+
+* ping the Internet, and answer pings
+* send and receive IP broadcast and multicast (with IGMPv2)
+* run RARP (MAC -> IP) over a real software Ethernet switch
+
+It includes its own `tcpdump`, built on the same parsers, whose output matches the real one.
+
+An HTTP proxy lets `apt update` and `curl` run over our TCP.
 
 > **AI assistance:** this repository was created with the assistance of **Claude Opus 5.5**
 > (Anthropic), which wrote most of the code, tests and documentation under the direction and
@@ -34,17 +44,26 @@ and an HTTP proxy that lets `apt update` and `curl` run over our TCP.
 | Glue | single-threaded TCP socket API + event loop; many connections at once on one address | `tcp_socket` `tcp_mux` |
 | Tools | a tcpdump: capture (AF_PACKET), decode, filter, pcap files | `pcap` `dissect` `filter` |
 
-There is also a second, kernel-independent "wire" for building virtual Internets out of
-several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_eth_udp`,
-`fun_router`), as in CS144 checkpoint 7.
+There is also a second, kernel-independent "wire" for building virtual Internets out of several
+processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_eth_udp`, `fun_router`),
+as in CS144 checkpoint 7.
 
 ## Quick start
 
-> **Tested only on Ubuntu.** Everything here was built and tested on **Ubuntu 24.04.4 LTS**
-> (x86_64, Linux 7.0.0, GCC 13.3.0, GNU Make 4.3), inside a container with `NET_ADMIN` and
-> `/dev/net/tun`. Other distributions, versions and architectures have not been tried; the
-> code uses Linux-only interfaces (the TUN/TAP driver in TAP mode, `AF_PACKET`), and some notes (such as the AppArmor
-> profile for `tcpdump` in [Troubleshooting](doc/troubleshooting.md)) are Ubuntu-specific.
+> **Tested only on Ubuntu.**
+>
+> Everything here was built and tested on:
+>
+> * Ubuntu 24.04.4 LTS, x86_64
+> * Linux 7.0.0, GCC 13.3.0, GNU Make 4.3
+> * inside a container with `NET_ADMIN` and `/dev/net/tun`
+>
+> Other distributions, versions and architectures have not been tried.
+>
+> The code uses Linux-only interfaces: the TUN/TAP driver (in TAP mode) and `AF_PACKET`.
+>
+> Some notes are Ubuntu-specific, such as the AppArmor profile for `tcpdump` in
+> [Troubleshooting](doc/troubleshooting.md).
 
 Install what the build and the tests need (Ubuntu):
 
@@ -63,10 +82,13 @@ Install what the build and the tests need (Ubuntu):
 | `iputils-ping` | the kernel's `ping`, in `make check-tap` and `make check-cast` |
 
 Only `build-essential` is needed to build and run `make check`; the rest is for the live tests.
+
 To reformat the code after editing it, you also need `clang-format-21` from apt.llvm.org (see
 [Code style](doc/testing.md#code-style)).
-The live tests also need `sudo`, and a kernel with the TUN/TAP driver (`/dev/net/tun`, used in TAP mode) and bridge support;
-in a container that means `--cap-add=NET_ADMIN --device /dev/net/tun`.
+
+The live tests also need `sudo`, and a kernel with the TUN/TAP driver (`/dev/net/tun`, used in
+TAP mode) and bridge support; in a container that means
+`--cap-add=NET_ADMIN --device /dev/net/tun`.
 
 Then:
 
@@ -97,34 +119,45 @@ Then:
 
 ## Credits
 
-The design -- ByteStream, Reassembler, Wrap32, TCPReceiver, TCPSender, TCPPeer,
-NetworkInterface, Router, and the checkpoint-7 `tcp_eth_udp` / `fun_router` virtual network --
-follows Stanford's **CS144: Introduction to Computer Networking** and its lab project by
-Keith Winstein and the CS144 staff -- called *Minnow* in earlier offerings and *imp* in the
-2026 version this code follows (`github.com/CS144/imp`, where the TCP socket is
-`TCPImpSocket`; earlier versions had `TCPMinnowSocket`). This repository is an independent C rewrite and
-extension: it contains no CS144 source files.
+The design follows Stanford's **CS144: Introduction to Computer Networking** and its lab project
+by Keith Winstein and the CS144 staff:
+
+* ByteStream, Reassembler, Wrap32, TCPReceiver, TCPSender, TCPPeer, NetworkInterface, Router
+* the checkpoint-7 `tcp_eth_udp` / `fun_router` virtual network
+
+The lab project is called *Minnow* in earlier offerings and *imp* in the 2026 version this code
+follows (`github.com/CS144/imp`, where the TCP socket is `TCPImpSocket`; earlier versions had
+`TCPMinnowSocket`).
+
+This repository is an independent C rewrite and extension: it contains no CS144 source files.
 
 `scripts/tap.sh` began as an adaptation of CS144's `scripts/tun.sh` (the `ip tuntap` and
-`iptables` NAT commands) and has since been rewritten for TAP; the CS144 repositories carry
-no license file, so if you redistribute this project, check that script yourself.
+`iptables` NAT commands) and has since been rewritten for TAP; the CS144 repositories carry no
+license file, so if you redistribute this project, check that script yourself.
 
 ### AI assistance
 
 This repository was created with the assistance of **Claude Opus 5.5**, Anthropic's AI model,
-used as a coding agent. It wrote most of the source code, tests, scripts and documentation,
-working step by step under the author's direction: the author chose what to build, asked the
-questions, and reviewed and committed the results. Behaviour was checked by running the tests
-described in [Building and testing](doc/testing.md) -- including comparisons with the system `tcpdump` and real traffic such as
-`apt update` -- rather than taken on trust; as with any code, review it before relying on it.
+used as a coding agent.
+
+It wrote most of the source code, tests, scripts and documentation, working step by step under
+the author's direction: the author chose what to build, asked the questions, and reviewed and
+committed the results.
+
+Behaviour was checked by running the tests described in [Building and testing](doc/testing.md)
+-- including comparisons with the system `tcpdump` and real traffic such as `apt update` --
+rather than taken on trust; as with any code, review it before relying on it.
 
 ## License
 
-This program is free software; you can redistribute it and/or modify it under the terms of
-the GNU General Public License **version 2 only** (GPL-2.0-only), the license of the Linux
-kernel, as published by the Free Software Foundation. It is distributed in the hope that it
-will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+This program is free software; you can redistribute it and/or modify it under the terms of the
+GNU General Public License **version 2 only** (GPL-2.0-only), the license of the Linux kernel,
+as published by the Free Software Foundation.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
+the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See [LICENSE](LICENSE) for the full text.
 
 Every source file starts with an `SPDX-License-Identifier: GPL-2.0-only` line, as in the
 kernel.

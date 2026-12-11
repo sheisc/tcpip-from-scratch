@@ -80,18 +80,23 @@ address detection, and proxy ARP -- none of these are implemented.
       client: target MAC is mine -> that's my IP
 
 The message is byte-for-byte the ARP layout (`arp_message`), but in a frame with EtherType
-0x8035 and opcodes 3 (request) and 4 (reply), so ordinary ARP code ignores it. Both programs
-read and write raw frames with `tap_open()` -- there is no IP layer yet, which is the point.
-The client retries once a second, since nothing guarantees delivery. DHCP replaced RARP
-because RARP works only within one Ethernet segment and can't carry anything but the address
-(no netmask, gateway or DNS server).
+0x8035 and opcodes 3 (request) and 4 (reply), so ordinary ARP code ignores it.
+
+Both programs read and write raw frames with `tap_open()` -- there is no IP layer yet, which is
+the point.
+
+The client retries once a second, since nothing guarantees delivery.
+
+DHCP replaced RARP because RARP works only within one Ethernet segment and can't carry anything
+but the address (no netmask, gateway or DNS server).
 
 ## RARP tests
 
-RARP (RFC 903) is the reverse of ARP: a host that knows only its MAC asks "what is my IP?",
-and a RARP server with a MAC -> IP table answers. The Linux kernel no longer has a RARP
-server, so both sides are ours, and they talk over a **Linux bridge** (a software Ethernet
-switch) with one TAP port each:
+RARP (RFC 903) is the reverse of ARP: a host that knows only its MAC asks "what is my IP?", and
+a RARP server with a MAC -> IP table answers.
+
+The Linux kernel no longer has a RARP server, so both sides are ours, and they talk over a
+**Linux bridge** (a software Ethernet switch) with one TAP port each:
 
            rarpd  <->  tap-rarp-srv  --+
                                        br-rarp   (floods the broadcast request,

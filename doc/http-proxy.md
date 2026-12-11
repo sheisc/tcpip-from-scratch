@@ -61,9 +61,10 @@ Notes:
 
 ## How HTTPS goes through the proxy
 
-For `http://` URLs the proxy reads and forwards the request itself. For `https://` it
-can't -- the request is encrypted -- so the client asks the proxy for a raw tunnel instead
-(the `CONNECT` method, RFC 9110):
+For `http://` URLs the proxy reads and forwards the request itself.
+
+For `https://` it can't -- the request is encrypted -- so the client asks the proxy for a raw
+tunnel instead (the `CONNECT` method, RFC 9110):
 
     curl                                 httpproxy (our stack)                 www.google.com:443
       | CONNECT www.google.com:443 HTTP/1.1 |                                          |
@@ -75,10 +76,13 @@ can't -- the request is encrypted -- so the client asks the proxy for a raw tunn
       |<===================== relayed unchanged in both directions (mux_pump) ========>|
 
 After the `200`, the proxy is just two `mux_pump` calls copying bytes between the two
-connections until both sides close. The TLS handshake and certificate check happen between
-curl and Google, end to end: the proxy never holds a key and can't read or change the
-content (it would break the TLS integrity check). So HTTPS through this proxy is as secure as
-without it.
+connections until both sides close.
+
+The TLS handshake and certificate check happen between curl and Google, end to end: the proxy
+never holds a key and can't read or change the content (it would break the TLS integrity
+check).
+
+So HTTPS through this proxy is as secure as without it.
 
 What an observer on `tap144` (or the proxy itself) can still see -- checked by capturing
 `curl -x ... https://www.google.com/robots.txt` with `build/tcpdump`:
@@ -96,15 +100,16 @@ byte count. apt uses the same mechanism for its `https://` sources (e.g. `apt.ll
 ## Making apt use it permanently
 
 To make apt always use the proxy, put the two settings in `/etc/apt/apt.conf.d/99cs144-proxy`
-(`Acquire::http::Proxy "http://169.254.244.9:3128/";`, same for `https`) -- but then
-`apt` only works while `build/httpproxy` is running, so remove the file afterwards.
+(`Acquire::http::Proxy "http://169.254.244.9:3128/";`, same for `https`) -- but then `apt` only
+works while `build/httpproxy` is running, so remove the file afterwards.
 
 ## Limits
 
-About 150-200 KB/s per connection (530 KB/s directly from the same mirror), because
-our TCP has no window scaling (at most 64 KB in flight per round trip) and advertises no MSS;
-one request per client connection (`Connection: close`); host names are resolved by the
-kernel's resolver; no proxy authentication.
+* **Speed:** about 150-200 KB/s per connection, against 530 KB/s directly from the same mirror.
+  Our TCP has no window scaling (at most 64 KB in flight per round trip) and advertises no MSS.
+* **One request per client connection** (`Connection: close`).
+* **Names** are resolved by the kernel's resolver.
+* **No proxy authentication.**
 
 ## How it works
 

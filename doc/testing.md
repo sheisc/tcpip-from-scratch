@@ -15,16 +15,20 @@ Unit tests are compiled with AddressSanitizer and UndefinedBehaviorSanitizer.
 ## Code style
 
 The C sources use **4-space indentation**, spaces inside parentheses and lines of at most 116
-columns, as described by `.clang-format` (based on CS144's, with a wider indent). To reformat
-after editing:
+columns, as described by `.clang-format` (based on CS144's, with a wider indent).
+
+To reformat after editing:
 
     clang-format-21 -i src/*.[ch] apps/*.c tests/*.[ch]
 
 The code was formatted with **clang-format 21** (package `clang-format-21` from the LLVM
-repository, apt.llvm.org). Other versions disagree on some constructs: Ubuntu 24.04's own
-`clang-format` (version 18) would reformat 15 files slightly differently, so use version 21 to
-avoid unrelated changes. `clang-format-21 --dry-run -Werror src/*.[ch] apps/*.c tests/*.[ch]`
-checks without changing anything.
+repository, apt.llvm.org).
+
+Other versions disagree on some constructs: Ubuntu 24.04's own `clang-format` (version 18)
+would reformat 15 files slightly differently, so use version 21 to avoid unrelated changes.
+
+`clang-format-21 --dry-run -Werror src/*.[ch] apps/*.c tests/*.[ch]` checks without changing
+anything.
 
 ## 1. Unit tests (no root, no network)
 
@@ -112,9 +116,11 @@ which checks, in order:
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
 | a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
 
-Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong. To see the
-individual Ethernet frames behind any of them, run that app by hand with `TAP_DEBUG=1`
-(see "Manual experiments" below), e.g. `TAP_DEBUG=1 build/webget cs144.keithw.org /hello`.
+Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong.
+
+To see the individual Ethernet frames behind any of them, run that app by hand with
+`TAP_DEBUG=1` (see "Manual experiments" below), e.g.
+`TAP_DEBUG=1 build/webget cs144.keithw.org /hello`.
 
 `scripts/tap.sh status` shows the device, its address and NAT rules (`DOWN` just means no
 program has it open). Remove everything with `scripts/tap.sh stop`.
