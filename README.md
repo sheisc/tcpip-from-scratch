@@ -34,6 +34,28 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
 
 ## Quick start
 
+Install what the build and the tests need (Ubuntu/Debian; tested on Ubuntu 24.04):
+
+    sudo apt update
+    sudo apt install build-essential iproute2 iptables python3 curl tcpdump netcat-openbsd iputils-ping
+
+| Package | Used for |
+|---|---|
+| `build-essential` | `cc`, `make`, `ar`, and the C library and Linux headers (`libc6-dev`, `linux-libc-dev`) |
+| `iproute2` | `ip` and `bridge`: creating `tap144` and the RARP bridge (`scripts/*.sh`) |
+| `iptables` | the NAT rules that let `tap144` reach the Internet (`scripts/tap.sh`) |
+| `python3` | the kernel-side sockets in `make check-cast` and `make check-tap` |
+| `curl` | `make check-proxy` and the HTTP proxy examples |
+| `tcpdump` | `make check-tcpdump`: our tcpdump is compared with the real one |
+| `netcat-openbsd` | `nc`, in `make check-proxy` and the manual experiments |
+| `iputils-ping` | the kernel's `ping`, in `make check-tap` and `make check-cast` |
+
+Only `build-essential` is needed to build and run `make check`; the rest is for the live tests.
+The live tests also need `sudo`, and a kernel with TUN/TAP (`/dev/net/tun`) and bridge support;
+in a container that means `--cap-add=NET_ADMIN --device /dev/net/tun`.
+
+Then:
+
     make                          # build everything into build/
     make check                    # unit tests (no root, no network)
     scripts/tap.sh start          # once per boot: create tap144 (asks for sudo; safe to repeat)
@@ -618,6 +640,8 @@ Not supported: byte offsets (`tcp[13] & 2 != 0`), `net`, `portrange`, `less`/`gr
 
 ## Using the HTTP proxy (apt, curl)
 
+### Starting it
+
 `apt` and `curl` use the kernel's own TCP/IP, which goes out through `eth0` -- they can't be
 pointed at `tap144` directly. Instead, run a proxy *on our stack* and tell them to use it:
 
@@ -638,11 +662,84 @@ The proxy prints one line per request, e.g.
     169.254.244.1:46242 GET http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/by-hash/SHA256/862b... -> HTTP/1.1 200 OK, 1549732 bytes in 9.9 s
     169.254.244.1:46264 CONNECT apt.llvm.org:443 -> 200 tunnel, 5896 bytes in 23.3 s
 
-To make apt always use it, put the two settings in `/etc/apt/apt.conf.d/99cs144-proxy`
+### Downloading files with curl
+
+Keep `build/httpproxy` running in one terminal, then in another:
+
+    # -x (or --proxy) for one command; -O keeps the remote file name, -o picks one
+    curl -x http://169.254.244.9:3128 -O http://archive.ubuntu.com/ubuntu/dists/noble/Release
+    curl -x http://169.254.244.9:3128 -o hello.txt http://cs144.keithw.org/hello
+
+    # HTTPS works the same way (through a CONNECT tunnel); -L follows redirects
+    curl -x http://169.254.244.9:3128 -L -o page.html https://github.com/
+
+    # or set it once for this shell -- also used by wget, pip, git (over HTTP) and others
+    export http_proxy=http://169.254.244.9:3128 https_proxy=http://169.254.244.9:3128
+    curl -O http://archive.ubuntu.com/ubuntu/dists/noble/Release
+    unset http_proxy https_proxy          # stop using the proxy
+
+| Want | Add to curl |
+|---|---|
+| a progress bar | `-#` |
+| fail on HTTP errors (404, 502) instead of saving the error page | `-f` |
+| size and speed afterwards | `-w '%{size_download} bytes at %{speed_download} B/s\n'` |
+| resume an interrupted download (the proxy passes `Range` through) | `-C -` |
+| see the proxy conversation (`CONNECT`, `200 Connection established`) | `-v` |
+| skip the proxy for some hosts | `--noproxy example.com` |
+
+Notes:
+
+* curl reads only the **lowercase** `http_proxy` (uppercase `HTTP_PROXY` is ignored, for
+  security); `https_proxy` and `HTTPS_PROXY` both work.
+* Each download shows up as a line in the proxy's terminal; `sudo build/tcpdump -i tap144 -n tcp`
+  shows the packets.
+* Expect about 150-200 KB/s: a 100 MB file takes around 10 minutes.
+* `curl: (7) Failed to connect to 169.254.244.9 port 3128 ... No route to host` means the proxy
+  isn't running: the kernel's ARP request for 169.254.244.9 went unanswered.
+
+### How HTTPS goes through the proxy
+
+For `http://` URLs the proxy reads and forwards the request itself. For `https://` it
+can't -- the request is encrypted -- so the client asks the proxy for a raw tunnel instead
+(the `CONNECT` method, RFC 9110):
+
+    curl                                 httpproxy (our stack)                 www.google.com:443
+      | CONNECT www.google.com:443 HTTP/1.1 |                                          |
+      | Host: www.google.com:443            |                                          |
+      |------------------------------------>| resolve, then mux_connect -------------->|  TCP handshake
+      |  HTTP/1.1 200 Connection established|<------------------------------------------|
+      |<------------------------------------|                                          |
+      |  TLS ClientHello (server name: www.google.com) ... handshake ... encrypted HTTP |
+      |<===================== relayed unchanged in both directions (mux_pump) ========>|
+
+After the `200`, the proxy is just two `mux_pump` calls copying bytes between the two
+connections until both sides close. The TLS handshake and certificate check happen between
+curl and Google, end to end: the proxy never holds a key and can't read or change the
+content (it would break the TLS integrity check). So HTTPS through this proxy is as secure as
+without it.
+
+What an observer on `tap144` (or the proxy itself) can still see -- checked by capturing
+`curl -x ... https://www.google.com/robots.txt` with `build/tcpdump`:
+
+| Visible | Not visible |
+|---|---|
+| the `CONNECT www.google.com:443` request, its `Host:` and `User-Agent:` headers | the URL path (`/robots.txt`), request headers, cookies |
+| the proxy's `200 Connection established` | the response status and headers |
+| the server name in the TLS ClientHello (SNI), on both TCP legs | the page content (`Disallow:`, which fills that file, appears 0 times in the capture) |
+| how many bytes go each way, and when | |
+
+The proxy's log line for a tunnel therefore says only `CONNECT host:443 -> 200 tunnel` and a
+byte count. apt uses the same mechanism for its `https://` sources (e.g. `apt.llvm.org`).
+
+### Making apt use it permanently
+
+To make apt always use the proxy, put the two settings in `/etc/apt/apt.conf.d/99cs144-proxy`
 (`Acquire::http::Proxy "http://169.254.244.9:3128/";`, same for `https`) -- but then
 `apt` only works while `build/httpproxy` is running, so remove the file afterwards.
 
-Limits: about 150-200 KB/s per connection (530 KB/s directly from the same mirror), because
+### Limits
+
+About 150-200 KB/s per connection (530 KB/s directly from the same mirror), because
 our TCP has no window scaling (at most 64 KB in flight per round trip) and advertises no MSS;
 one request per client connection (`Connection: close`); host names are resolved by the
 kernel's resolver; no proxy authentication.
