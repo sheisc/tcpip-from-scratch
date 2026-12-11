@@ -133,20 +133,60 @@ Unit tests are compiled with AddressSanitizer and UndefinedBehaviorSanitizer.
 
     make check
 
-Runs every test program and prints one summary line each. To see every test case:
+Runs every test program and prints one summary line each.
 
-    build/tests/test_byte_stream      # ByteStream: capacity, close, ring wrap-around
-    build/tests/test_reassembler      # out-of-order, overlapping, capacity limits
-    build/tests/test_wrap32           # 32-bit seqno <-> 64-bit absolute seqno
-    build/tests/test_tcp_receiver     # ackno, window, SYN/FIN/RST handling
-    build/tests/test_tcp_sender       # segmenting, retransmission, backoff, zero window
-    build/tests/test_wire             # checksums, IPv4/TCP/Ethernet/ARP parse + serialize
-    build/tests/test_udp              # UDP header/checksum, DNS query and reply format
-    build/tests/test_network          # NetworkInterface (ARP) and Router (longest prefix)
-    build/tests/test_tap_host         # ARP, ping and next hop against a fake TAP device
-    build/tests/test_tcp_end_to_end   # two TCP peers, 1 MB each way over a lossy link
+#### Listing the test cases
 
-If a test fails, its log is in `build/tests/<name>.log`.
+Each test program prints one line per test case, so run them directly to see the details:
+
+    # every test case in every program
+    for t in build/tests/test_*; do [ -x "$t" ] && "$t" 2>/dev/null; done
+
+    # one program (2>/dev/null hides the "DEBUG: Network interface ..." lines)
+    build/tests/test_tcp_sender
+
+    # the output of the last `make check`, per program
+    cat build/tests/test_tcp_sender.log
+
+    # just the names, with line numbers, without running anything
+    grep -n "^TEST(" tests/test_*.c
+
+Example output:
+
+    connect_sends_syn                                  ok
+    syn_and_fin_together                               ok
+    payload_split_by_max_size_and_window               ok
+    retransmit_with_backoff                            ok
+    ...
+    test_tcp_sender: all 43 checks passed
+
+`test_tcp_end_to_end` also prints what each simulated link did:
+
+      loss=5% delay<=0ms: 178/4048 segments dropped, finished at t=5930ms
+    lossy_link                                         ok
+
+When a check fails, it prints the file, line, test case and the values, and the test case
+is marked `FAILED` (the other checks still run):
+
+      tests/test_tcp_sender.c:112: [retransmit_with_backoff] c.n == 2 failed: 1 != 2
+    retransmit_with_backoff                            FAILED
+
+#### The test programs and their cases
+
+| Program | Test cases |
+|---|---|
+| `test_byte_stream` | `basics`, `one_write`, `capacity_limits_push`, `push_after_close_is_ignored`, `push_after_error_still_works`, `ring_wraparound`, `stress_random` |
+| `test_reassembler` | `in_order`, `holes`, `overlapping_and_duplicates`, `capacity_discards`, `last_beyond_capacity_does_not_close`, `empty_last`, `random_shuffle` |
+| `test_wrap32` | `wrap`, `unwrap`, `roundtrip_random` |
+| `test_tcp_receiver` | `connect`, `data_before_syn_is_ignored`, `transmit_and_reorder`, `segment_at_isn_without_syn_is_invalid`, `window_shrinks_and_grows`, `window_is_capped_at_uint16_max`, `fin_is_acknowledged`, `rst_sets_error` |
+| `test_tcp_sender` | `connect_sends_syn`, `syn_and_fin_together`, `payload_split_by_max_size_and_window`, `retransmit_with_backoff`, `only_oldest_segment_is_retransmitted`, `impossible_ackno_is_ignored`, `zero_window_probe_without_backoff`, `fin_waits_for_window`, `error_sets_rst` |
+| `test_wire` | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` |
+| `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
+| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `router_longest_prefix_match` |
+| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only` |
+| `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
+
+Only failing checks are printed; there is no mode that lists every passing `CHECK`.
 
 ### 2. The real kernel and the real Internet, over TAP
 
@@ -168,6 +208,10 @@ which checks, in order:
 | `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
 | a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
+
+Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong. To see the
+individual Ethernet frames behind any of them, run that app by hand with `TAP_DEBUG=1`
+(see "Manual experiments" below), e.g. `TAP_DEBUG=1 build/webget cs144.keithw.org /hello`.
 
 `scripts/tap.sh status` shows the device, its address and NAT rules (`DOWN` just means no
 program has it open). Remove everything with `scripts/tap.sh stop`.
