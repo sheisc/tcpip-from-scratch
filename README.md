@@ -43,7 +43,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
 > **Tested only on Ubuntu.** Everything here was built and tested on **Ubuntu 24.04.4 LTS**
 > (x86_64, Linux 7.0.0, GCC 13.3.0, GNU Make 4.3), inside a container with `NET_ADMIN` and
 > `/dev/net/tun`. Other distributions, versions and architectures have not been tried; the
-> code uses Linux-only interfaces (TUN/TAP, `AF_PACKET`), and some notes (such as the AppArmor
+> code uses Linux-only interfaces (the TUN/TAP driver in TAP mode, `AF_PACKET`), and some notes (such as the AppArmor
 > profile for `tcpdump` in [Troubleshooting](doc/troubleshooting.md)) are Ubuntu-specific.
 
 Install what the build and the tests need (Ubuntu):
@@ -63,7 +63,7 @@ Install what the build and the tests need (Ubuntu):
 | `iputils-ping` | the kernel's `ping`, in `make check-tap` and `make check-cast` |
 
 Only `build-essential` is needed to build and run `make check`; the rest is for the live tests.
-The live tests also need `sudo`, and a kernel with TUN/TAP (`/dev/net/tun`) and bridge support;
+The live tests also need `sudo`, and a kernel with the TUN/TAP driver (`/dev/net/tun`, used in TAP mode) and bridge support;
 in a container that means `--cap-add=NET_ADMIN --device /dev/net/tun`.
 
 Then:
