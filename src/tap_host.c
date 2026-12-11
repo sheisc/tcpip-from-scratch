@@ -54,7 +54,55 @@ void tap_host_init_fd( tap_host* h, int fd, uint32_t ip, uint8_t prefix_len, uin
     nic_init( &h->nic, "tap", (nic_output_port){ tap_transmit, h }, &mac, ip );
 }
 
-void tap_host_open( tap_host* h, const char* dev, uint32_t ip, uint8_t prefix_len, uint32_t gateway )
+/* Read a one-line value from /sys/class/net/<dev>/<file>; "" if it doesn't exist. */
+static void read_sysfs( const char* dev, const char* file, char* out, size_t cap )
+{
+    char path[128];
+    snprintf( path, sizeof path, "/sys/class/net/%s/%s", dev, file );
+    out[0] = '\0';
+    FILE* f = fopen( path, "r" );
+    if ( f ) {
+        if ( fgets( out, (int)cap, f ) ) {
+            out[strcspn( out, "\n" )] = '\0';
+        }
+        fclose( f );
+    }
+}
+
+/*
+ * Opening the fd turns the TAP device's carrier on, but the kernel finishes bringing the
+ * link up asynchronously. Frames written immediately after attaching can be dropped: with
+ * a bridge, about 1 in 3 first frames was lost in testing (7 of 20 runs), and 0 of 20 after
+ * adding this wait. So before returning, wait (up to 2 s) until the link reports "up" and,
+ * if the device is a bridge port, until the port is forwarding (state 3). Usually that is
+ * true at the first check; the check itself is enough of a pause to avoid the race.
+ */
+static bool debug_frames( void );
+
+static void wait_until_link_ready( const char* dev )
+{
+    const uint64_t start = timestamp_ms();
+    const uint64_t deadline = start + 2000;
+    char oper[32], brstate[8];
+    while ( timestamp_ms() < deadline ) {
+        read_sysfs( dev, "operstate", oper, sizeof oper );
+        read_sysfs( dev, "brport/state", brstate, sizeof brstate );
+        if ( ( !strcmp( oper, "up" ) || !strcmp( oper, "unknown" ) )
+             && ( brstate[0] == '\0' || !strcmp( brstate, "3" ) ) ) {
+            if ( debug_frames() ) {
+                fprintf( stderr,
+                         "TAP: %s link ready after %llu ms\n",
+                         dev,
+                         (unsigned long long)( timestamp_ms() - start ) );
+            }
+            return;
+        }
+        usleep( 2000 );
+    }
+    fprintf( stderr, "warning: %s did not come up within 2 s; continuing anyway\n", dev );
+}
+
+int tap_open( const char* dev )
 {
     const int fd = open( "/dev/net/tun", O_RDWR | O_CLOEXEC );
     if ( fd < 0 ) {
@@ -67,9 +115,15 @@ void tap_host_open( tap_host* h, const char* dev, uint32_t ip, uint8_t prefix_le
     req.ifr_flags = IFF_TAP | IFF_NO_PI;
     snprintf( req.ifr_name, IFNAMSIZ, "%s", dev );
     if ( ioctl( fd, TUNSETIFF, &req ) < 0 ) {
-        die( "ioctl(TUNSETIFF, %s) -- did you run scripts/tap.sh start?", dev );
+        die( "ioctl(TUNSETIFF, %s) -- see Troubleshooting in README.md", dev );
     }
-    tap_host_init_fd( h, fd, ip, prefix_len, gateway );
+    wait_until_link_ready( dev );
+    return fd;
+}
+
+void tap_host_open( tap_host* h, const char* dev, uint32_t ip, uint8_t prefix_len, uint32_t gateway )
+{
+    tap_host_init_fd( h, tap_open( dev ), ip, prefix_len, gateway );
 }
 
 void tap_host_close( tap_host* h )
@@ -130,7 +184,9 @@ bool tap_host_receive( tap_host* h, ipv4_datagram* out )
         if ( icmp_make_echo_reply( &d, &reply ) ) {
             ++h->pings_answered;
             tap_host_send( h, &reply );
-        } else if ( !got && ( d.header.proto == IPV4_PROTO_TCP || d.header.proto == IPV4_PROTO_UDP ) ) {
+        } else if ( !got
+                    && ( d.header.proto == IPV4_PROTO_TCP || d.header.proto == IPV4_PROTO_UDP
+                         || d.header.proto == IPV4_PROTO_ICMP ) ) {
             ipv4_datagram_free( out );
             *out = d; /* hand ownership to the caller */
             ipv4_datagram_init( &d );

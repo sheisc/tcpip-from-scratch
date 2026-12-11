@@ -1,5 +1,6 @@
 #include "ethernet.h"
 #include "ipv4.h"
+#include "rarp.h"
 #include "util.h"
 #include "wire.h"
 
@@ -150,6 +151,22 @@ const char* ethernet_frame_summary( const ethernet_frame* f )
                       ip_to_string( m.target_ip_address ) );
         } else {
             snprintf( buf + n, sizeof buf - (size_t)n, "type=ARP (bad)" );
+        }
+    } else if ( f->header.type == ETHERTYPE_RARP ) {
+        arp_message m;
+        if ( rarp_parse( f, &m ) ) {
+            char sender_ip[16];
+            snprintf( sender_ip, sizeof sender_ip, "%s", ip_to_string( m.sender_ip_address ) );
+            snprintf( buf + n,
+                      sizeof buf - (size_t)n,
+                      "type=RARP %s sender=%s/%s target=%s/%s",
+                      m.opcode == RARP_OPCODE_REQUEST ? "REQUEST" : "REPLY",
+                      ethernet_address_to_string( &m.sender_ethernet_address ),
+                      sender_ip,
+                      ethernet_address_to_string( &m.target_ethernet_address ),
+                      ip_to_string( m.target_ip_address ) );
+        } else {
+            snprintf( buf + n, sizeof buf - (size_t)n, "type=RARP (bad)" );
         }
     } else if ( f->header.type == ETHERTYPE_IPV4 ) {
         ipv4_datagram d;

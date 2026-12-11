@@ -2,9 +2,10 @@
 # Real-device tests over tap144: the kernel and our stack as two Ethernet hosts.
 #   1. webget: our TCP to a real web server (through the kernel's NAT)
 #   2. dnsget: our UDP to a real DNS server
-#   3. ping:   the kernel pings our stack; our ICMP answers
-#   4. ARP:    the kernel's neighbor table learned our MAC address
-#   5. TCP:    the kernel's TCP connects to our TCP server; data both ways
+#   3. our ping: our ICMP echo requests to a real Internet host
+#   4. ping:   the kernel pings our stack; our ICMP answers
+#   5. ARP:    the kernel's neighbor table learned our MAC address
+#   6. TCP:    the kernel's TCP connects to our TCP server; data both ways
 set -e
 cd "$(dirname "$0")/.."
 B=./build
@@ -29,13 +30,19 @@ got=$(timeout 30 $B/dnsget cs144.keithw.org 2>/dev/null | awk '{print $2}')
 grep -qxF "$expected" <<<"$got" || fail "dnsget; expected $expected, got: $got"
 echo "tap: dnsget PASSED (cs144.keithw.org -> $expected)"
 
-# 3-5 need our stack running: a TCP server on port 9090 that replies after a moment
+# 3. our ping to the Internet (at least 2 of 3 replies, to tolerate one real loss)
+out=$(timeout 30 $B/ping -c 3 -i 0.3 -W 2 8.8.8.8 2>/dev/null) || true
+n=$(grep -c "bytes from 8.8.8.8: icmp_seq=" <<<"$out" || true)
+[ "$n" -ge 2 ] || fail "our ping to 8.8.8.8 got $n replies; output: $out"
+echo "tap: our ping PASSED ($n/3 replies from 8.8.8.8)"
+
+# 4-6 need our stack running: a TCP server on port 9090 that replies after a moment
 (sleep 3; echo "reply from our stack") | timeout 20 $B/tcp_ipv4 -l 0 9090 > "$T/server.out" 2> "$T/server.err" &
 server=$!
 sleep 1
 
 ping -c 3 -i 0.3 -W 2 $OUR_IP > "$T/ping.out" || fail "ping: $(cat "$T/ping.out")"
-echo "tap: ping PASSED ($(grep -o '[0-9]* received' "$T/ping.out"))"
+echo "tap: kernel ping PASSED ($(grep -o '[0-9]* received' "$T/ping.out"))"
 
 mac=$(ip neigh show $OUR_IP dev tap144 | awk '/lladdr/ {print $3}')
 [ -n "$mac" ] || fail "kernel has no ARP entry for $OUR_IP"

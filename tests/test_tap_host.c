@@ -263,11 +263,48 @@ TEST( delivers_tcp_udp_for_us_only )
     rig_close( &r );
 }
 
+TEST( delivers_echo_reply_to_caller )
+{
+    /* Echo REPLIES (answers to our own pings) go up to the caller; echo REQUESTS are
+     * answered inside tap_host and never returned. */
+    rig r;
+    rig_open( &r );
+    ipv4_datagram d, out;
+    ipv4_datagram_init( &d );
+    ipv4_datagram_init( &out );
+
+    ipv4_datagram req;
+    ipv4_datagram_init( &req );
+    icmp_make_echo_request( OUR_IP, 0x08080808, 0x55aa, 3, "hello", 5, &req );
+    icmp_make_echo_reply( &req, &d ); /* what 8.8.8.8 would send back */
+    ethernet_frame f = ip_from_kernel( &r.h.nic.ethernet_address, &d );
+    CHECK( kernel_send( &r, &f, &out ) );
+    uint16_t id = 0, seq = 0;
+    CHECK( icmp_parse_echo_reply( &out, &id, &seq, NULL, NULL ) );
+    CHECK_EQ( id, 0x55aa );
+    CHECK_EQ( seq, 3 );
+    CHECK_EQ( r.h.pings_answered, 0 );
+    ethernet_frame_free( &f );
+
+    ipv4_datagram ping = ping_request( 9 ); /* a request TO us is not returned */
+    f = ip_from_kernel( &r.h.nic.ethernet_address, &ping );
+    CHECK( !kernel_send( &r, &f, &out ) );
+    CHECK_EQ( r.h.pings_answered, 1 );
+
+    ethernet_frame_free( &f );
+    ipv4_datagram_free( &ping );
+    ipv4_datagram_free( &req );
+    ipv4_datagram_free( &d );
+    ipv4_datagram_free( &out );
+    rig_close( &r );
+}
+
 int main( void )
 {
     RUN( answers_kernel_arp_request );
     RUN( next_hop_uses_gateway_or_neighbor );
     RUN( answers_ping );
     RUN( delivers_tcp_udp_for_us_only );
+    RUN( delivers_echo_reply_to_caller );
     return test_summary( "test_tap_host" );
 }

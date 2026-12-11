@@ -4,11 +4,13 @@ A plain C11 TCP/IP stack based on the Stanford CS144 "Minnow" labs, for learning
 networking works end to end. It talks to the Linux kernel through a **TAP device**, so
 every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
+It can also ping the Internet, answer pings, and run RARP (MAC -> IP) over a real
+software Ethernet switch.
 
     our app
       | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
-      | IPv4                                      + ICMP echo (answers ping)
-      | Ethernet + ARP (network_interface)
+      | IPv4                                      + ICMP echo (sends and answers ping)
+      | Ethernet + ARP (network_interface)        + RARP (rarpd, rarp_client)
       | tap_host: next hop, demultiplexing
     TAP fd (/dev/net/tun, IFF_TAP)
     ----------------------------------------------- kernel
@@ -18,9 +20,9 @@ a virtual Ethernet segment that find each other's MAC addresses with **real ARP*
 |---|---|---|
 | Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, windows), the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
 | Transport | UDP: header, checksum, a socket; DNS lookups as a demo | `udp` `udp_socket` `dns` |
-| Network | IPv4, TCP/UDP-in-IP wrapping, ICMP echo, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `router` |
-| Link | Ethernet frames, ARP, a network interface with an ARP cache | `ethernet` `network_interface` |
-| Host | one TAP port: next-hop choice, ARP/ping handling, handing TCP/UDP up | `tap_host` `tap_adapter` |
+| Network | IPv4, TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `router` |
+| Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |
+| Host | one TAP port: next-hop choice, ARP/ping handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
 | Glue | single-threaded TCP socket API + event loop | `tcp_socket` |
 
 There is also a second, kernel-independent "wire" for building virtual Internets out of
@@ -34,6 +36,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
     scripts/tap.sh start          # once per boot: create tap144 (asks for sudo; safe to repeat)
     make check-tap                # real kernel + real Internet over tap144
     build/webget cs144.keithw.org /hello
+    build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
 
 ## File guide
 
@@ -70,7 +73,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `udp.c/.h` | UDP header wire format: ports, length, checksum (with the IP pseudo-header; 0 = none); `udp_wrap_in_ip()` builds a complete IP+UDP packet |
 | `udp_socket.c/.h` | UDP socket over a TAP device: `sendto()` sends one datagram, `recvfrom()` waits (with a timeout) for one addressed to our port. No connection, no retransmission |
 | `dns.c/.h` | Builds a DNS "A record" query and extracts the IPv4 addresses from a reply (handles name compression and CNAMEs) |
-| `icmp.c/.h` | Turns a valid ICMP echo request into an echo reply, so the kernel (or anyone) can ping our stack |
+| `icmp.c/.h` | ICMP echo: turns a valid echo request into a reply (so anyone can ping our stack), builds our own echo requests, and parses echo replies |
 
 ### `src/` — IP, Ethernet and the host
 
@@ -78,8 +81,9 @@ Listed bottom-up within each group, which is also a good reading order.
 |---|---|
 | `ipv4.c/.h` | IPv4 header and datagram: parse (with checksum check), serialize, header checksum, the TCP/UDP pseudo-header checksum |
 | `ethernet.c/.h` | Ethernet addresses and frames, ARP messages (parse/serialize), random MAC addresses, a one-line frame summary for debug output |
+| `rarp.c/.h` | RARP (RFC 903, EtherType 0x8035): build a request, answer one from a MAC -> IP table, parse a reply; parse `aa:bb:..` MAC strings |
 | `network_interface.c/.h` | IP ↔ Ethernet: ARP cache (30 s), ARP requests (once per 5 s), queuing datagrams until the reply arrives, answering ARP for our own IP |
-| `tap_host.c/.h` | Our host's connection to a TAP device: opens it (`IFF_TAP`), chooses the next hop (on-link or gateway), answers ARP and ping, passes TCP/UDP for our IP up. `TAP_DEBUG=1` prints every frame |
+| `tap_host.c/.h` | Our host's connection to a TAP device: `tap_open()` attaches (`IFF_TAP`) and waits until the link is ready; chooses the next hop (on-link or gateway), answers ARP and ping, passes TCP/UDP/ICMP for our IP up. `TAP_DEBUG=1` prints every frame |
 | `tap_adapter.c` | The TCP adapter over a `tap_host` |
 | `router.c/.h` | Routing table, longest-prefix match, TTL decrement and checksum update, forwarding between interfaces |
 | `eth_udp_adapter.c` | TCP adapter for the virtual Internet: Ethernet frames from a NetworkInterface, each sent inside a kernel UDP datagram |
@@ -92,6 +96,9 @@ Listed bottom-up within each group, which is also a good reading order.
 | `webget.c` | HTTP GET over our TCP through `tap144` |
 | `tcp_ipv4.c` | netcat-like client/server over our TCP through a TAP device; options for address, gateway, window, RTO and loss |
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
+| `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
+| `rarpd.c` | RARP server: answers "what is my IP?" for the MACs in its table (`MAC=IP` arguments), working on raw Ethernet frames |
+| `rarp_client.c` | RARP client: broadcasts a request for its MAC and prints the IP a server assigns, retrying once a second |
 | `tcp_eth_udp.c` | Endpoint for the virtual Internet: our TCP, IP, Ethernet and ARP, with frames carried over kernel UDP |
 | `fun_router.c` | A router built from our Router and NetworkInterfaces, one kernel UDP socket per interface |
 
@@ -107,17 +114,21 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_tcp_sender.c` | SYN, segment sizes, retransmission and backoff, zero-window probes, FIN timing, RST |
 | `test_wire.c` | Checksums, IPv4/TCP/Ethernet/ARP round trips, corruption detection, listening mode |
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
+| `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
+| `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
-| `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering |
+| `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
-| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, ping, the kernel's ARP table, kernel TCP client ↔ our server |
+| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
+| `rarp_t.sh` | Script for `make check-rarp`: RARP between `rarpd` and `rarp_client` over a Linux bridge |
 | `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
 
 ### Other files
 
 | File | Purpose |
 |---|---|
-| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap` and `check-router` targets |
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-rarp` and `check-router` targets |
+| `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
 ## Build
@@ -182,8 +193,10 @@ is marked `FAILED` (the other checks still run):
 | `test_tcp_sender` | `connect_sends_syn`, `syn_and_fin_together`, `payload_split_by_max_size_and_window`, `retransmit_with_backoff`, `only_oldest_segment_is_retransmitted`, `impossible_ackno_is_ignored`, `zero_window_probe_without_backoff`, `fin_waits_for_window`, `error_sets_rst` |
 | `test_wire` | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` |
 | `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
+| `test_icmp` | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` |
+| `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
 | `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match` |
-| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only` |
+| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller` |
 | `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
 
 Only failing checks are printed; there is no mode that lists every passing `CHECK`.
@@ -205,7 +218,8 @@ which checks, in order:
 |---|---|
 | `webget` fetches a page from cs144.keithw.org | our TCP + ARP for the gateway + NAT to the Internet |
 | `dnsget` resolves cs144.keithw.org like the system resolver | our UDP over the same path |
-| `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
+| `ping -c 3 8.8.8.8` (ours) gets at least 2 replies | our ICMP echo requests out, replies back to the caller |
+| the kernel's `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
 | a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
 
@@ -276,7 +290,93 @@ Watch a real exchange, including the 5 s rule and a retried request:
 **Not covered:** gratuitous ARP (a host announcing its own mapping), ARP probes for duplicate
 address detection, and proxy ARP -- none of these are implemented.
 
-### 5. Manual experiments
+### 5. ICMP and ping tests
+
+ICMP echo is tested in both directions: our stack *answering* pings, and our stack *sending* them.
+
+**Message format** -- `build/tests/test_icmp`
+
+| Test case | Checks |
+|---|---|
+| `echo_request_format` | A request has protocol 1, type 8, code 0, our identifier, sequence and data, a valid checksum, and survives the IPv4 wire format |
+| `request_reply_roundtrip` | Our request -> the far end's reply (addresses swapped, valid checksum) -> we parse back the same identifier, sequence and data |
+| `reply_parser_rejects_bad_messages` | A request is not a reply; a corrupted, non-ICMP or too-short message is rejected; a non-ICMP datagram gets no echo reply |
+| `reply_maker_rejects_bad_requests` | A request with a bad checksum or a nonzero code gets no reply |
+
+**The host on a fake TAP device** -- `build/tests/test_tap_host`
+
+| Test case | Checks |
+|---|---|
+| `answers_ping` | An echo request to 169.254.244.9 is answered inside `tap_host` (same sequence and data, valid checksum, sent to the asker's MAC); a corrupted one is ignored |
+| `delivers_echo_reply_to_caller` | An echo *reply* (the answer to our own ping) is handed up to the caller, e.g. the `ping` app; an echo *request* is answered and not handed up |
+
+**The real kernel and the Internet** -- `make check-tap`
+
+| Check | Shows |
+|---|---|
+| `tap: our ping PASSED` | `build/ping -c 3 8.8.8.8` gets at least 2 of 3 replies (one real loss is tolerated): our requests travel tap144 -> NAT -> Internet and the replies come back |
+| `tap: kernel ping PASSED` | The kernel's `ping 169.254.244.9` gets 3 replies from our ICMP code |
+
+Run them:
+
+    build/tests/test_icmp
+    build/tests/test_tap_host 2>/dev/null
+    make check-tap                                 # needs scripts/tap.sh start
+
+Try it yourself:
+
+    build/ping -c 3 www.google.com                 # our stack pings Google
+    TAP_DEBUG=1 build/ping -c 1 www.google.com     # ARP for the gateway, then the echo frames
+    build/ping -c 2 -W 1 192.0.2.1                 # nobody answers: 100% loss, exit status 1
+    ping 169.254.244.9                             # the kernel pings us (while any app runs)
+
+### 6. RARP tests
+
+RARP (RFC 903) is the reverse of ARP: a host that knows only its MAC asks "what is my IP?",
+and a RARP server with a MAC -> IP table answers. The Linux kernel no longer has a RARP
+server, so both sides are ours, and they talk over a **Linux bridge** (a software Ethernet
+switch) with one TAP port each:
+
+           rarpd  <->  tap-rarp-srv  --+
+                                       br-rarp   (floods the broadcast request,
+     rarp_client  <->  tap-rarp-cli  --+          forwards the unicast reply)
+
+Create it once (asks for sudo; no IP addresses are configured -- RARP works below IP):
+
+    scripts/rarp_lab.sh start
+    scripts/rarp_lab.sh status          # stop removes it
+
+**Message format and logic** -- `build/tests/test_rarp`
+
+| Test case | Checks |
+|---|---|
+| `request_format` | The exact 28 bytes of a request (ARP layout, opcode 3, client MAC as sender *and* target, IPs 0), EtherType 0x8035, broadcast destination |
+| `server_answers_known_mac` | A request for a MAC in the table gets a reply (opcode 4) unicast to the client, carrying the server's MAC/IP and the assigned IP; the client accepts it |
+| `server_stays_silent` | No answer for an unknown MAC (another server may know it), for a RARP reply, or for an ordinary ARP frame |
+| `client_ignores_other_replies` | The client ignores replies about other MACs, its own request, invalid opcodes and truncated messages |
+| `mac_address_parsing` | `aa:bb:cc:dd:ee:ff` strings: upper/lower case accepted; too short, too long, non-hex and out-of-range rejected |
+
+**Over the real bridge** -- `make check-rarp`
+
+| Check | Shows |
+|---|---|
+| `rarp: known MAC PASSED` | `rarp_client -m 02:00:00:00:00:42` learns 10.144.0.42 from `rarpd`, answered by the expected server |
+| `rarp: second MAC PASSED` | A second MAC gets its own, different IP |
+| `rarp: unknown MAC PASSED` | The server sees a request for an unknown MAC, stays silent, and the client gives up with an error |
+
+Run them:
+
+    build/tests/test_rarp
+    make check-rarp                                # needs scripts/rarp_lab.sh start
+
+Try it by hand, in two terminals:
+
+    build/rarpd 02:00:00:00:00:42=10.144.0.42      # the server, with one entry
+    build/rarp_client -m 02:00:00:00:00:42         # prints: 02:00:00:00:00:42 is 10.144.0.42 (...)
+
+Both print every RARP frame they send and receive.
+
+### 7. Manual experiments
 
 See every Ethernet frame our stack sends and receives, including the ARP exchange:
 
@@ -318,9 +418,9 @@ The virtual Internet by hand, in three terminals:
     build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
     build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
 
-### 6. Everything at once
+### 8. Everything at once
 
-    make && make check && make check-router && make check-tap
+    make && make check && make check-router && make check-tap && make check-rarp
 
 ## Troubleshooting
 
@@ -358,6 +458,12 @@ missing, `scripts/tap.sh start` creates it owned by you.
 
 The kernel's TUN/TAP driver isn't available (common in containers). The container needs
 `/dev/net/tun` and the `NET_ADMIN` capability; this can't be fixed from inside it.
+
+### `br-rarp is missing` or `ioctl(TUNSETIFF, tap-rarp-...)` fails
+
+The RARP lab isn't set up: run `scripts/rarp_lab.sh start`. As with `tap144`, each of its
+TAP ports can be used by one program at a time: `rarpd` on `tap-rarp-srv`, `rarp_client` on
+`tap-rarp-cli`.
 
 ### An app hangs at "connecting..." or `dnsget` gets no reply
 
@@ -411,7 +517,11 @@ the reply arrives.
                      anything else (IPv6 frames, ...)         -> ignored
 
 ARP and ping are answered inside this function, so they work whenever an app is running
-its event loop (TCP) or waiting in `recvfrom` (UDP).
+its event loop (TCP), waiting in `recvfrom` (UDP) or waiting for echo replies (`ping`).
+
+**Opening the device** (`tap_open`) also waits, up to 2 s, until the kernel reports the link
+up (and, for a bridge port, forwarding). Without that wait, the first frame written right
+after attaching was lost in about 1 of 3 runs on the RARP bridge (7 of 20; 0 of 20 with it).
 
 ### A real ARP exchange, step by step
 
@@ -524,6 +634,37 @@ ARP request gets retried.
 | Socket code | `tcp_socket.c`: event loop that must keep running | `udp_socket.c`: one send, or one receive |
 | Checksum | same Internet checksum over the same IP pseudo-header | same |
 
+### ICMP echo: ping in both directions
+
+ICMP rides directly on IP (protocol 1), with no ports. An echo message is: type (8 request,
+0 reply), code 0, a checksum over the whole ICMP message (no pseudo-header), an identifier,
+a sequence number, and data that the reply must echo unchanged.
+
+* **Answering** (`icmp_make_echo_reply`, called from `tap_host_receive`): validate the request,
+  copy it, change the type to 0, recompute the checksum, swap the IP addresses, send it.
+* **Sending** (`apps/ping.c`): every interval, `icmp_make_echo_request` builds a request whose
+  first 8 data bytes are the send time, and `tap_host_send` sends it (ARP for the gateway first,
+  if needed). Replies come back through `tap_host_receive`; `icmp_parse_echo_reply` checks the
+  checksum, the identifier (random per run, so other pings are ignored) and the source address,
+  and the RTT is "now minus the time in the echoed data". Like UDP there is no retransmission:
+  a lost request or reply is just counted as loss.
+
+### RARP: asking for your own IP
+
+    client (knows only its MAC)                     rarpd (has a MAC -> IP table)
+      RARP request, broadcast  ------------------>  is the target MAC in my table?
+      "sender=me, target=me, IPs unknown"            no  -> stay silent (maybe another server knows)
+                                                    yes -> RARP reply, unicast to the client:
+      <------------------------------------------   "sender=server MAC/IP, target=client MAC/IP"
+      client: target MAC is mine -> that's my IP
+
+The message is byte-for-byte the ARP layout (`arp_message`), but in a frame with EtherType
+0x8035 and opcodes 3 (request) and 4 (reply), so ordinary ARP code ignores it. Both programs
+read and write raw frames with `tap_open()` -- there is no IP layer yet, which is the point.
+The client retries once a second, since nothing guarantees delivery. DHCP replaced RARP
+because RARP works only within one Ethernet segment and can't carry anything but the address
+(no netmask, gateway or DNS server).
+
 ### The virtual Internet (Ethernet over UDP)
 
 `tcp_eth_udp` and `fun_router` don't use TAP: each process carries its Ethernet frames inside
@@ -546,7 +687,8 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
 * **TAP instead of TUN.** CS144 uses a TUN device for its real-Internet tests, so the
   kernel does the link layer and the NetworkInterface/ARP code only runs in the simulated
   checkpoint-7 network. Here our Ethernet and ARP code is on the path for every packet.
-* **Added:** UDP, ICMP echo, a host layer (`tap_host`) with next-hop selection, and `dnsget`.
+* **Added:** UDP, ICMP echo (answering and sending, with a `ping` app), RARP (server and
+  client over a Linux bridge), a host layer (`tap_host`) with next-hop selection, and `dnsget`.
 * **One thread.** The C++ socket runs TCP in a background thread; here TCP runs inside the
   `tcp_socket_*` calls, each looping on `poll()` with a 10 ms timeout.
 * **ByteStream is a ring buffer**, so `bs_peek()` may return less than everything buffered.
