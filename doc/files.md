@@ -120,6 +120,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `doc/files.md` | This file guide |
 | `doc/troubleshooting.md` | Common errors and fixes |
 | `doc/cs144.md` | Differences from the C++ CS144 lab code |
+| `.clang-format` | The C code style (4-space indentation, spaces inside parentheses, 116 columns) for `clang-format` |
 | `LICENSE` | The GNU General Public License, version 2 (GPL-2.0-only) -- the Linux kernel's license |
 | `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |

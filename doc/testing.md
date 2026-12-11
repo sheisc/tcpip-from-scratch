@@ -12,6 +12,20 @@ GNU Make 4.3) in a container; nothing has been tested on other systems.
 
 Unit tests are compiled with AddressSanitizer and UndefinedBehaviorSanitizer.
 
+## Code style
+
+The C sources use **4-space indentation**, spaces inside parentheses and lines of at most 116
+columns, as described by `.clang-format` (based on CS144's, with a wider indent). To reformat
+after editing:
+
+    clang-format-21 -i src/*.[ch] apps/*.c tests/*.[ch]
+
+The code was formatted with **clang-format 21** (package `clang-format-21` from the LLVM
+repository, apt.llvm.org). Other versions disagree on some constructs: Ubuntu 24.04's own
+`clang-format` (version 18) would reformat 15 files slightly differently, so use version 21 to
+avoid unrelated changes. `clang-format-21 --dry-run -Werror src/*.[ch] apps/*.c tests/*.[ch]`
+checks without changing anything.
+
 ## 1. Unit tests (no root, no network)
 
     make check

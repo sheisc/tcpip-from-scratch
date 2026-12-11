@@ -63,6 +63,8 @@ Install what the build and the tests need (Ubuntu):
 | `iputils-ping` | the kernel's `ping`, in `make check-tap` and `make check-cast` |
 
 Only `build-essential` is needed to build and run `make check`; the rest is for the live tests.
+To reformat the code after editing it, you also need `clang-format-21` from apt.llvm.org (see
+[Code style](doc/testing.md#code-style)).
 The live tests also need `sudo`, and a kernel with the TUN/TAP driver (`/dev/net/tun`, used in TAP mode) and bridge support;
 in a container that means `--cap-add=NET_ADMIN --device /dev/net/tun`.
 
