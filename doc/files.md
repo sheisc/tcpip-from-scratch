@@ -67,6 +67,7 @@ Listed bottom-up within each group, which is also a good reading order.
 |---|---|
 | `webget.c` | HTTP GET over our TCP through `tap144` |
 | `tcp_ipv4.c` | netcat-like client/server over our TCP through a TAP device; options for address, gateway, window, RTO and loss |
+| `tcp_native.c` | The same netcat, but on the kernel's own TCP (ordinary sockets): the reference peer for `tcp_ipv4`, in either direction |
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
 | `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
 | `udpcast.c` | Send or receive UDP broadcast and multicast: `udpcast send ADDRESS MESSAGE`, `udpcast recv [-g group ...]`; shows whether each datagram arrived as unicast, broadcast or multicast |
@@ -98,7 +99,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
 | `test_congestion.c` | Congestion control: initial window, slow start, congestion avoidance, fast retransmit and recovery, which ACKs count as duplicates, timeouts, zero-window probes, and a bottleneck link with congestion control on and off |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
-| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
+| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP ↔ our TCP in both directions (with `tcp_native`) |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
 | `proxy_t.sh` | Script for `make check-proxy`: curl over HTTP and HTTPS, a 1.8 MB download compared with a direct one, parallel requests, error responses, `apt-get update` |
 | `tcpdump_t.sh` | Script for `make check-tcpdump`: live capture on tap144, compared line by line with the system tcpdump, pcap files exchanged both ways, `-c` with a filter |

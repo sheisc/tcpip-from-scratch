@@ -6,7 +6,8 @@
 #   3. our ping: our ICMP echo requests to a real Internet host
 #   4. ping:   the kernel pings our stack; our ICMP answers
 #   5. ARP:    the kernel's neighbor table learned our MAC address
-#   6. TCP:    the kernel's TCP connects to our TCP server; data both ways
+#   6. TCP:    the kernel's TCP (tcp_native) connects to our TCP server; data both ways
+#   7. TCP:    our TCP client connects to the kernel's TCP server (tcp_native -l); data both ways
 set -e
 cd "$(dirname "$0")/.."
 B=./build
@@ -49,19 +50,20 @@ mac=$(ip neigh show $OUR_IP dev tap144 | awk '/lladdr/ {print $3}')
 [ -n "$mac" ] || fail "kernel has no ARP entry for $OUR_IP"
 echo "tap: ARP PASSED (kernel learned $OUR_IP is at $mac)"
 
-reply=$(python3 - "$OUR_IP" <<'EOF'
-import socket, sys
-s = socket.create_connection((sys.argv[1], 9090), timeout=10)
-s.sendall(b"hello from the kernel\n")
-s.shutdown(socket.SHUT_WR)
-data = b""
-while chunk := s.recv(4096):
-    data += chunk
-print(data.decode().strip())
-EOF
-)
+reply=$(echo "hello from the kernel" | timeout 15 $B/tcp_native $OUR_IP 9090 2>/dev/null) || true
 wait $server || true
 [ "$reply" = "reply from our stack" ] || fail "kernel client got: '$reply'"
 grep -qx "hello from the kernel" "$T/server.out" || fail "our server got: '$(cat "$T/server.out")'"
 grep -q "finished cleanly" "$T/server.err" || fail "our server did not close cleanly"
 echo "tap: kernel TCP client <-> our TCP server PASSED"
+
+# 7: the other way round -- our TCP is the client, Linux's TCP the server (on the kernel's tap144 address)
+(sleep 2; echo "reply from the kernel") | timeout 20 $B/tcp_native -l 169.254.244.1 9091 > "$T/kserver.out" 2>/dev/null &
+kserver=$!
+sleep 0.5
+reply=$(echo "hello from our stack" | timeout 20 $B/tcp_ipv4 169.254.244.1 9091 2> "$T/client.err") || true
+wait $kserver || true
+[ "$reply" = "reply from the kernel" ] || fail "our client got: '$reply'"
+grep -qx "hello from our stack" "$T/kserver.out" || fail "kernel server got: '$(cat "$T/kserver.out")'"
+grep -q "finished cleanly" "$T/client.err" || fail "our client did not close cleanly"
+echo "tap: our TCP client <-> kernel TCP server PASSED"

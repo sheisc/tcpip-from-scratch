@@ -76,7 +76,7 @@ Install what the build and the tests need (Ubuntu):
 | `build-essential` | `cc`, `make`, `ar`, and the C library and Linux headers (`libc6-dev`, `linux-libc-dev`) |
 | `iproute2` | `ip` and `bridge`: creating `tap144` and the RARP bridge (`scripts/*.sh`) |
 | `iptables` | the NAT rules that let `tap144` reach the Internet (`scripts/tap.sh`) |
-| `python3` | the kernel-side sockets in `make check-cast` and `make check-tap` |
+| `python3` | the kernel-side sockets in `make check-cast` |
 | `curl` | `make check-proxy` and the HTTP proxy examples |
 | `tcpdump` | `make check-tcpdump`: our tcpdump is compared with the real one |
 | `netcat-openbsd` | `nc`, in `make check-proxy` and the manual experiments |

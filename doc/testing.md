@@ -115,7 +115,8 @@ which checks, in order:
 | `ping -c 3 8.8.8.8` (ours) gets at least 2 replies | our ICMP echo requests out, replies back to the caller |
 | the kernel's `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
-| a kernel TCP client talks to `tcp_ipv4 -l` | Linux's TCP and ours interoperate, data both ways, clean close |
+| the kernel's TCP client (`tcp_native`) talks to our server (`tcp_ipv4 -l`) | Linux's TCP and ours interoperate, data both ways, clean close |
+| our TCP client (`tcp_ipv4`) talks to the kernel's server (`tcp_native -l`) | ... and the other way round |
 
 Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong.
 
@@ -157,9 +158,14 @@ See every Ethernet frame our stack sends and receives, including the ARP exchang
 Run a server on our stack and use it from the kernel (two terminals):
 
     build/tcp_ipv4 -l 0 9090              # our TCP server on 169.254.244.9:9090
-    nc 169.254.244.9 9090                 # the kernel's TCP; type in either window
+    build/tcp_native 169.254.244.9 9090   # the kernel's TCP (or: nc 169.254.244.9 9090); type in either window
     ping 169.254.244.9                    # while the server runs, our ICMP answers
     ip neigh show dev tap144              # our MAC in the kernel's ARP table
+
+Or the other way round, our TCP as the client and the kernel's as the server:
+
+    build/tcp_native -l 169.254.244.1 9091   # the kernel's TCP server, on its tap144 address
+    build/tcp_ipv4 169.254.244.1 9091        # our TCP client; type in either window
 
 Talk HTTP by hand, or with 20% loss in each direction:
 
