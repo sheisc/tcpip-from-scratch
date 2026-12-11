@@ -1,8 +1,146 @@
 # How it works
 
-The core of the stack: the TAP device, the host layer, TCP, UDP, many connections at once, and the virtual Internet. Protocol-specific pages: [ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md), [broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md), [HTTP proxy](http-proxy.md). [Back to README](../README.md)
+The core of the stack: two hosts on a virtual Ethernet segment, the TAP device, the host layer, TCP, UDP, many connections at once, and the virtual Internet. Protocol-specific pages: [ARP and RARP](arp-rarp.md), [ICMP and ping](icmp-ping.md), [broadcast and multicast](broadcast-multicast.md), [tcpdump](tcpdump.md), [HTTP proxy](http-proxy.md). [Back to README](../README.md)
 
-## TAP: a virtual Ethernet segment
+## Two hosts on a virtual Ethernet segment
+
+The README says: *our stack and the kernel are two hosts on a virtual Ethernet segment, and they
+find each other's MAC addresses with real ARP.* This section explains what that means.
+
+### Two hosts
+
+Inside one machine there are two separate TCP/IP stacks, and each behaves like an independent
+computer:
+
+| | The kernel | Our stack |
+|---|---|---|
+| What it is | Linux's own TCP/IP | our C program (`webget`, `ping`, `httpproxy`, ...) |
+| IP address | 169.254.244.1 | 169.254.244.9 |
+| MAC address | `ba:a3:64:fd:7c:fd` in the example below (fixed for `tap144`) | random, chosen when the program starts |
+
+### A virtual Ethernet segment
+
+An Ethernet segment is a piece of network where hosts reach each other directly, like computers
+plugged into the same switch.
+
+Here there is no cable: the TAP device `tap144` plays its part.
+
+* An Ethernet frame our program `write()`s to the TAP device arrives at the kernel, as if it had
+  come in through a network card.
+* A frame the kernel sends out on `tap144` comes out of our program's `read()`.
+
+So the two hosts exchange complete Ethernet frames, with source and destination MAC addresses,
+exactly as two machines on a LAN would.
+
+### Real ARP
+
+To send an Ethernet frame you need the receiver's MAC address, but programs only know IP
+addresses. ARP translates one into the other.
+
+Neither side is told the other's MAC in advance; they ask, as on a real network. With
+`TAP_DEBUG=1` you can watch our stack ask for the kernel's MAC:
+
+    TAP out: dst=ff:ff:ff:ff:ff:ff ... ARP REQUEST ... target=00:00:00:00:00:00/169.254.244.1
+    TAP in:  dst=4e:a1:... src=ba:a3:64:fd:7c:fd  ARP REPLY sender=ba:a3:64:fd:7c:fd/169.254.244.1
+
+1. Our stack broadcasts to everyone on the segment: "Who has 169.254.244.1? Tell 169.254.244.9."
+2. The kernel answers: "169.254.244.1 is at `ba:a3:64:fd:7c:fd`."
+
+It also works the other way round: when the kernel needs to reach us, it sends its own ARP
+request and our code answers. The result is in the kernel's ARP table while one of our programs
+runs:
+
+    $ ip neigh show dev tap144
+    169.254.244.9 lladdr ee:2e:04:31:39:32 REACHABLE
+
+"Real" means:
+
+* **The kernel's side is Linux's ordinary ARP code**, the same that runs on any network card,
+  so our implementation has to interoperate with it -- a real test of correctness.
+* **With a TUN device** (what the original CS144 code uses for its Internet tests) there is no
+  Ethernet and no ARP at all: TUN carries bare IP packets, and the kernel does the link layer
+  itself.
+* **In the CS144 checkpoint-7 setup**, ARP runs only between copies of our own code, inside UDP,
+  never against a real Linux stack.
+
+### What it looks like in `ip a`
+
+On the test machine, `ip a` showed this (interface numbers and some addresses will differ on
+yours):
+
+    1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+        link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+        inet 127.0.0.1/8 scope host lo
+           valid_lft forever preferred_lft forever
+        inet6 ::1/128 scope host
+           valid_lft forever preferred_lft forever
+    4: tun144: <NO-CARRIER,POINTOPOINT,MULTICAST,NOARP,UP> mtu 1500 qdisc fq_codel state DOWN group default qlen 500
+        link/none
+        inet 169.254.144.1/24 scope global tun144
+           valid_lft forever preferred_lft forever
+        inet6 fe80::850a:e3a4:7af9:a5cb/64 scope link stable-privacy
+           valid_lft forever preferred_lft forever
+    6: tap144: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN group default qlen 1000
+        link/ether ba:a3:64:fd:7c:fd brd ff:ff:ff:ff:ff:ff
+        inet 169.254.244.1/24 scope global tap144
+           valid_lft forever preferred_lft forever
+        inet6 fe80::b8a3:64ff:fefd:7cfd/64 scope link
+           valid_lft forever preferred_lft forever
+    11: br-rarp: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN group default qlen 1000
+        link/ether fa:7b:df:4c:f2:5c brd ff:ff:ff:ff:ff:ff
+        inet6 fe80::f87b:dfff:fe4c:f25c/64 scope link
+           valid_lft forever preferred_lft forever
+    12: tap-rarp-srv: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel master br-rarp state DOWN group default qlen 1000
+        link/ether d6:fd:30:b5:79:03 brd ff:ff:ff:ff:ff:ff
+        inet6 fe80::d4fd:30ff:feb5:7903/64 scope link
+           valid_lft forever preferred_lft forever
+    13: eth0@if14: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+        link/ether 00:16:3e:11:88:59 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+        inet 10.132.36.2/24 metric 100 brd 10.132.36.255 scope global dynamic eth0
+           valid_lft 2351sec preferred_lft 2351sec
+        inet6 fd42:74b:2c37:1fd:216:3eff:fe11:8859/64 scope global mngtmpaddr noprefixroute
+           valid_lft forever preferred_lft forever
+        inet6 fe80::216:3eff:fe11:8859/64 scope link
+           valid_lft forever preferred_lft forever
+    14: tap-rarp-cli: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel master br-rarp state DOWN group default qlen 1000
+        link/ether 8a:e3:8d:4e:84:a7 brd ff:ff:ff:ff:ff:ff
+        inet6 fe80::88e3:8dff:fe4e:84a7/64 scope link
+           valid_lft forever preferred_lft forever
+
+What each interface is:
+
+| Interface | Created by | What it is |
+|---|---|---|
+| `lo` | the system | loopback (127.0.0.1); the `make check-router` virtual network runs over it |
+| `tun144` | CS144's `tun.sh` (not this project) | a **TUN** device for the original C++ labs; this project doesn't use it |
+| `tap144` | `scripts/tap.sh start` | the **TAP** device: the kernel's side of our virtual Ethernet segment |
+| `br-rarp` | `scripts/rarp_lab.sh start` | a Linux bridge (software Ethernet switch) for the RARP lab |
+| `tap-rarp-srv`, `tap-rarp-cli` | `scripts/rarp_lab.sh start` | the bridge's two ports (`master br-rarp`), for `rarpd` and `rarp_client` |
+| `eth0` | the container | the real network interface; the kernel NATs `tap144` traffic out through it |
+
+`tun144` and `tap144` side by side show the difference between TUN and TAP:
+
+| | `tun144` (TUN) | `tap144` (TAP) |
+|---|---|---|
+| Link layer | `link/none`: no MAC address at all | `link/ether ba:a3:64:fd:7c:fd`: a real MAC |
+| Flags | `POINTOPOINT`, `NOARP`: a direct line to one peer, no ARP | `BROADCAST`, `MULTICAST`: an Ethernet segment, ARP works |
+| A `read()` returns | an IP packet | an Ethernet frame |
+| `ip -d link show` | `tun type tun` | `tun type tap` |
+
+Both are made by the same kernel driver (`/dev/net/tun`), which is why the "TUN/TAP" name covers
+both.
+
+`NO-CARRIER` and `state DOWN` mean that no program has the device open: it is a cable with
+nothing plugged into the other end. While one of our programs runs, the same line reads:
+
+    6: tap144: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000
+
+and when it exits it goes back to `NO-CARRIER` / `DOWN`, and the kernel forgets our MAC
+(`ip neigh show dev tap144` is empty again).
+
+`br-rarp` and its ports have no IPv4 address on purpose: RARP works below IP.
+
+## The TAP device in code
 
 `tap_host_open()` opens `/dev/net/tun` with `IFF_TAP | IFF_NO_PI` and attaches to `tap144`.
 
