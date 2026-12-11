@@ -5,7 +5,8 @@ networking works end to end. It talks to the Linux kernel through a **TAP device
 every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
 It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
-(with IGMPv2), and run RARP (MAC -> IP) over a real software Ethernet switch.
+(with IGMPv2), and run RARP (MAC -> IP) over a real software Ethernet switch. It also
+includes its own `tcpdump`, built on the same parsers, whose output matches the real one.
 
     our app
       | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
@@ -24,6 +25,7 @@ It can also ping the Internet, answer pings, send and receive IP broadcast and m
 | Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |
 | Host | one TAP port: next-hop choice, broadcast/multicast delivery, group membership, ARP/ping/IGMP handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
 | Glue | single-threaded TCP socket API + event loop | `tcp_socket` |
+| Tools | a tcpdump: capture (AF_PACKET), decode, filter, pcap files | `pcap` `dissect` `filter` |
 
 There is also a second, kernel-independent "wire" for building virtual Internets out of
 several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_eth_udp`,
@@ -38,6 +40,7 @@ several processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_e
     build/webget cs144.keithw.org /hello
     build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
     build/udpcast send 169.254.244.255 hello   # a UDP broadcast on tap144
+    sudo build/tcpdump -i tap144 -n            # watch it all (our own tcpdump)
 
 ## File guide
 
@@ -91,6 +94,14 @@ Listed bottom-up within each group, which is also a good reading order.
 | `eth_udp_adapter.c` | TCP adapter for the virtual Internet: Ethernet frames from a NetworkInterface, each sent inside a kernel UDP datagram |
 | `address.c/.h` | Hostname/port lookup with `getaddrinfo()`; parses `"ip:port"` strings |
 
+### `src/` — the tcpdump tool
+
+| File | Purpose |
+|---|---|
+| `pcap.c/.h` | The classic pcap capture-file format: write (like `tcpdump -w`), read (both byte orders, micro- and nanosecond variants) |
+| `dissect.c/.h` | Parse a captured frame into `packet_info` without rejecting anything (bad checksums, truncation), and print tcpdump's one-line summary: ARP/RARP, IPv4, TCP (flags, relative sequence numbers, options, HTTP first line), UDP, DNS, ICMP, IGMP, IPv6 (brief), unknown types as hex+ASCII; `-x`/`-xx` hex dumps |
+| `filter.c/.h` | A subset of tcpdump's filter language: tokenizer, recursive-descent parser, evaluator |
+
 ### `apps/`
 
 | File | Purpose |
@@ -100,6 +111,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `dnsget.c` | DNS lookup over our UDP through `tap144`: one query out, one reply back, with its own timeout and retries |
 | `ping.c` | ICMP echo from our stack through `tap144`, with the system `ping`'s output format: `-c`, `-i`, `-W`, `-s`, RTT statistics, Ctrl-C summary |
 | `udpcast.c` | Send or receive UDP broadcast and multicast: `udpcast send ADDRESS MESSAGE`, `udpcast recv [-g group ...]`; shows whether each datagram arrived as unicast, broadcast or multicast |
+| `tcpdump.c` | A tcpdump: live capture on any interface through an `AF_PACKET` socket (needs sudo), or `-r` a pcap file; `-c -e -n -S -t -tt -x -xx -p -U -w`; filter expressions; capture statistics on Ctrl-C |
 | `rarpd.c` | RARP server: answers "what is my IP?" for the MACs in its table (`MAC=IP` arguments), working on raw Ethernet frames |
 | `rarp_client.c` | RARP client: broadcasts a request for its MAC and prints the IP a server assigns, retrying once a second |
 | `tcp_eth_udp.c` | Endpoint for the virtual Internet: our TCP, IP, Ethernet and ARP, with frames carried over kernel UDP |
@@ -119,12 +131,14 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
 | `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
 | `test_cast.c` | Broadcast, multicast and IGMP in `tap_host` against a fake TAP: MAC mapping, classification, sending without ARP, receive filters, IGMP join/leave/query, no broadcast ping replies |
+| `test_tcpdump.c` | tcpdump's output for frames like our stack's (expected lines taken from the system tcpdump), hex dumps, filters and syntax errors, pcap round trips and other byte orders |
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
 | `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
+| `tcpdump_t.sh` | Script for `make check-tcpdump`: live capture on tap144, compared line by line with the system tcpdump, pcap files exchanged both ways, `-c` with a filter |
 | `rarp_t.sh` | Script for `make check-rarp`: RARP between `rarpd` and `rarp_client` over a Linux bridge |
 | `router_t.sh` | Script for `make check-router`: router + two endpoints over UDP on localhost |
 
@@ -132,7 +146,7 @@ Listed bottom-up within each group, which is also a good reading order.
 
 | File | Purpose |
 |---|---|
-| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-rarp` and `check-router` targets |
+| `Makefile` | Builds `build/libcs144.a`, the apps and the tests; `check`, `check-tap`, `check-cast`, `check-tcpdump`, `check-rarp` and `check-router` targets |
 | `scripts/rarp_lab.sh` | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | `scripts/tap.sh` | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |
 
@@ -200,6 +214,7 @@ is marked `FAILED` (the other checks still run):
 | `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
 | `test_icmp` | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` |
 | `test_cast` | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` |
+| `test_tcpdump` | `prints_arp_and_rarp`, `prints_icmp_udp_igmp`, `prints_dns`, `prints_tcp_with_relative_sequence_numbers`, `prints_unknown_ethertype_as_hex`, `hex_dump_format`, `filter_primitives_and_logic`, `filter_syntax_errors`, `pcap_roundtrip_and_byte_orders` |
 | `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
 | `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` |
 | `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller` |
@@ -450,7 +465,45 @@ Try it by hand -- every frame, including the IGMP report on join and the leave o
 
     build/udpcast send 255.255.255.255 "hello everyone" # our broadcast (see it: sudo tcpdump -eni tap144)
 
-### 8. Manual experiments
+### 8. tcpdump tests
+
+Our `build/tcpdump` is checked against the system `/usr/bin/tcpdump` (4.99): the expected
+output in the unit test was produced by the real tool, and the live test runs both side by side.
+
+**Without root** -- `build/tests/test_tcpdump`
+
+| Test case | Checks |
+|---|---|
+| `prints_arp_and_rarp` | ARP request/reply, with and without `-e`; RARP request/reply |
+| `prints_icmp_udp_igmp` | ICMP echo, UDP to a broadcast address, IGMPv2 report and leave |
+| `prints_dns` | A query (`12129+ A? cs144.keithw.org. (34)`), a reply with a compressed CNAME and an A record, an NXDomain reply |
+| `prints_tcp_with_relative_sequence_numbers` | A full exchange: SYN (absolute), SYN-ACK with `options [mss 1460]`, then relative `ack 1`, `seq 1:33` with the HTTP first line, FIN; `-S` absolute |
+| `prints_unknown_ethertype_as_hex` | An unknown EtherType: the header line plus hex+ASCII of the payload (space shown as `.`) |
+| `hex_dump_format` | `-x` starts at the IP header, `-xx` at the Ethernet header; an odd last byte |
+| `filter_primitives_and_logic` | Every primitive, `and` binding tighter than `or`, `not`, parentheses, the empty filter |
+| `filter_syntax_errors` | Ten bad expressions are rejected (missing operands, bad port, unbalanced parentheses, byte offsets like `tcp[13]`, ...) |
+| `pcap_roundtrip_and_byte_orders` | Write and read back (including a truncated capture); read a big-endian nanosecond file; reject a non-pcap file |
+
+**Live, against the system tcpdump** -- `make check-tcpdump` (needs `scripts/tap.sh start` and sudo)
+
+| Check | Shows |
+|---|---|
+| `live capture` | While ping, dnsget, a UDP broadcast and webget run, our tcpdump captures them all on tap144 and prints statistics on Ctrl-C |
+| `live output identical to the system tcpdump` | The system tcpdump, capturing at the same time, prints exactly the same lines |
+| `our -w file read by the system tcpdump` | Our pcap file is valid, and the real tool decodes it exactly as we do |
+| `system -w file read by ours` | ... and the other way round |
+| `-c 2 with filter 'icmp'` | Exactly two ICMP lines, then it exits by itself |
+
+During development the two tools were also compared on 4 capture files x 8 output modes
+(`-n`, `-t`, `-tt`, `-e`, `-S`, `-x`, `-xx`, `-e -x`) and 16 filters, including partial
+captures, RARP and malformed frames; everything matches except IPv6, which we decode only briefly.
+
+Run them:
+
+    build/tests/test_tcpdump 2>/dev/null
+    make check-tcpdump
+
+### 9. Manual experiments
 
 See every Ethernet frame our stack sends and receives, including the ARP exchange:
 
@@ -492,9 +545,40 @@ The virtual Internet by hand, in three terminals:
     build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
     build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
 
-### 9. Everything at once
+### 10. Everything at once
 
-    make && make check && make check-router && make check-tap && make check-cast && make check-rarp
+    make && make check && make check-router && make check-tap && make check-cast && make check-rarp \
+         && make check-tcpdump
+
+## Using tcpdump
+
+`build/tcpdump` captures on one interface (default `tap144`) and prints one line per packet,
+in the same format as the real tcpdump. Capturing needs root; reading files doesn't.
+
+    sudo build/tcpdump -i tap144 -n                 # everything on our segment
+    sudo build/tcpdump -i tap144 -n -e arp          # ARP with MAC addresses
+    sudo build/tcpdump -i eth0 -n -c 10 tcp port 443   # any interface works
+    sudo build/tcpdump -i tap144 -w trace.pcap      # save; open it in Wireshark, or:
+    build/tcpdump -n -r trace.pcap 'udp and port 53'
+    build/tcpdump -n -x -r trace.pcap icmp          # with hex dumps
+
+| Option | Meaning |
+|---|---|
+| `-i iface` | interface to capture on (default `tap144`) |
+| `-c count` | stop after this many matching packets |
+| `-e` | show the Ethernet header: MACs, EtherType, frame length |
+| `-n` | accepted for habit; names are never resolved |
+| `-S` | absolute TCP sequence numbers (default: relative, like tcpdump) |
+| `-t` / `-tt` | no timestamp / seconds since the epoch (default: time of day) |
+| `-x` / `-xx` | hex dump from the network header / of the whole frame |
+| `-p` | don't switch the interface to promiscuous mode |
+| `-w file` / `-r file` | write / read a classic pcap file (`-` = stdout / stdin); `-U` flushes per packet |
+
+Filter expressions: `arp rarp ip ip6 icmp igmp tcp udp`, `[src|dst] host ADDR`,
+`[src|dst] port N`, `ether [src|dst] host MAC`, `broadcast`, `multicast`, combined with
+`and`/`&&`, `or`/`||`, `not`/`!` and parentheses (`and` binds tighter than `or`).
+Not supported: byte offsets (`tcp[13] & 2 != 0`), `net`, `portrange`, `less`/`greater`,
+`vlan`, full IPv6 decoding, pcapng files, and other link types than Ethernet.
 
 ## Troubleshooting
 
@@ -538,6 +622,24 @@ The kernel's TUN/TAP driver isn't available (common in containers). The containe
 The RARP lab isn't set up: run `scripts/rarp_lab.sh start`. As with `tap144`, each of its
 TAP ports can be used by one program at a time: `rarpd` on `tap-rarp-srv`, `rarp_client` on
 `tap-rarp-cli`.
+
+### `tcpdump: socket(AF_PACKET): Operation not permitted (run with sudo)`
+
+Capturing needs the `CAP_NET_RAW` capability: `sudo build/tcpdump ...`. Reading a file
+with `-r` needs no privileges.
+
+### The system `/usr/bin/tcpdump` prints nothing, or injects text into the network
+
+Ubuntu confines `/usr/bin/tcpdump` with AppArmor. In testing, when its output went to a
+file it isn't allowed to write (for example under `/tmp/...` or a tool's capture file), it
+printed nothing at all -- and once its error message even appeared *on tap144 as an Ethernet
+frame*, apparently written to its own capture socket. Piping its output avoids this:
+
+    sudo tcpdump -i tap144 -n | cat            # instead of: sudo tcpdump -i tap144 -n > file
+    sudo tcpdump -i tap144 -w - | cat > x.pcap
+    tcpdump -n -r - < x.pcap | cat
+
+Our `build/tcpdump` has no such profile.
 
 ### An app hangs at "connecting..." or `dnsget` gets no reply
 
@@ -754,6 +856,25 @@ support. The Linux kernel on tap144 is a host, not a multicast router, so it nev
 **The router** never forwards 255.255.255.255 (broadcasts stay on their link) or multicast
 (that would need a multicast routing protocol).
 
+### tcpdump: how capturing works
+
+`socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL))` gives a socket that receives a copy of every
+frame on the interface it is bound to (`bind` with the interface index), in both directions,
+Ethernet header included. This is what libpcap does underneath the real tcpdump. Each
+`recv` returns one frame (`MSG_TRUNC` reports its real length), `ioctl(SIOCGSTAMP)` gives the
+kernel's receive timestamp, `PACKET_ADD_MEMBERSHIP` with `PACKET_MR_PROMISC` turns on
+promiscuous mode, and `getsockopt(PACKET_STATISTICS)` reports drops at the end.
+
+Each frame then goes through `dissect()` (find the layers, without rejecting bad checksums --
+a sniffer must show what's really on the wire), the filter, and `dissect_print()`.
+
+**Relative TCP sequence numbers** follow tcpdump's rule exactly: only segments with the ACK
+flag take part; the first one seen for a conversation (or any SYN) is printed as is and
+records two base numbers; later segments print their sequence and ack numbers minus those
+bases. Which base applies to which direction is decided by comparing the port numbers.
+So a capture that starts mid-connection shows `ack <absolute>` once, then `seq 0:66`-style
+numbers -- just as the real tool does.
+
 ### RARP: asking for your own IP
 
     client (knows only its MAC)                     rarpd (has a MAC -> IP table)
@@ -794,7 +915,7 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
   checkpoint-7 network. Here our Ethernet and ARP code is on the path for every packet.
 * **Added:** UDP, ICMP echo (answering and sending, with a `ping` app), IP broadcast and
   multicast with IGMPv2 (`udpcast` app), RARP (server and client over a Linux bridge), a host
-  layer (`tap_host`) with next-hop selection, and `dnsget`.
+  layer (`tap_host`) with next-hop selection, `dnsget`, and a `tcpdump`.
 * **One thread.** The C++ socket runs TCP in a background thread; here TCP runs inside the
   `tcp_socket_*` calls, each looping on `poll()` with a 10 ms timeout.
 * **ByteStream is a ring buffer**, so `bs_peek()` may return less than everything buffered.

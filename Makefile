@@ -4,13 +4,13 @@ SAN     := -fsanitize=address,undefined -fno-omit-frame-pointer
 B       := build
 
 LIB_SRCS := $(wildcard src/*.c)
-APPS     := webget tcp_ipv4 tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast
+APPS     := webget tcp_ipv4 tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast tcpdump
 TESTS    := $(patsubst tests/%.c,%,$(filter-out tests/test.c,$(wildcard tests/test_*.c)))
 
 LIB_OBJS := $(LIB_SRCS:src/%.c=$(B)/obj/%.o)
 SAN_OBJS := $(LIB_SRCS:src/%.c=$(B)/san/%.o)
 
-.PHONY: all apps tests check check-tap check-cast check-router check-rarp clean
+.PHONY: all apps tests check check-tap check-cast check-tcpdump check-router check-rarp clean
 all: apps tests
 
 apps:  $(APPS:%=$(B)/%)
@@ -53,6 +53,10 @@ check-tap: apps
 # Broadcast and multicast with the kernel over tap144 (needs: scripts/tap.sh start).
 check-cast: apps
 	tests/cast_t.sh
+
+# Our tcpdump live on tap144, cross-checked with the system tcpdump (needs sudo and tap144).
+check-tcpdump: apps
+	tests/tcpdump_t.sh
 
 # RARP over a Linux bridge with two TAP ports (needs: scripts/rarp_lab.sh start).
 check-rarp: apps
