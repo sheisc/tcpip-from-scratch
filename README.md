@@ -10,6 +10,10 @@ It can also ping the Internet, answer pings, send and receive IP broadcast and m
 includes its own `tcpdump`, built on the same parsers, whose output matches the real one,
 and an HTTP proxy that lets `apt update` and `curl` run over our TCP.
 
+> **AI assistance:** this repository was created with the assistance of **Claude Opus 5.5**
+> (Anthropic), which wrote most of the code, tests and documentation under the direction and
+> review of the author. See [AI assistance](#ai-assistance).
+
     our app
       | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
       | IPv4: unicast, broadcast, multicast       + ICMP echo (sends and answers ping), IGMPv2
@@ -1123,6 +1127,15 @@ extension: it contains no CS144 source files.
 `scripts/tap.sh` began as an adaptation of CS144's `scripts/tun.sh` (the `ip tuntap` and
 `iptables` NAT commands) and has since been rewritten for TAP; the CS144 repositories carry
 no license file, so if you redistribute this project, check that script yourself.
+
+### AI assistance
+
+This repository was created with the assistance of **Claude Opus 5.5**, Anthropic's AI model,
+used as a coding agent. It wrote most of the source code, tests, scripts and this README,
+working step by step under the author's direction: the author chose what to build, asked the
+questions, and reviewed and committed the results. Behaviour was checked by running the tests
+described above -- including comparisons with the system `tcpdump` and real traffic such as
+`apt update` -- rather than taken on trust; as with any code, review it before relying on it.
 
 ## Relation to the C++ CS144 project
 
