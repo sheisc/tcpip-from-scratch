@@ -1,8 +1,9 @@
 # tcpip-from-scratch
 
 A TCP/IP stack written from scratch in plain C11, over TAP (full Ethernet + real ARP), for
-learning how networking works end to end. Its design follows the Stanford CS144 "Minnow"
-labs (see [Credits](#credits)). It talks to the Linux kernel through a **TAP device**, so
+learning how networking works end to end. Its design follows the Stanford CS144 lab project
+(called *Minnow* in earlier offerings and *imp* in the 2026 version this code follows; see
+[Credits](#credits)). It talks to the Linux kernel through a **TAP device**, so
 every packet is a complete **Ethernet frame**: our stack and the kernel are two hosts on
 a virtual Ethernet segment that find each other's MAC addresses with **real ARP**.
 It can also ping the Internet, answer pings, send and receive IP broadcast and multicast
@@ -1120,8 +1121,10 @@ packet gets a new Ethernet header at every hop; the inner IP addresses stay the 
 
 The design -- ByteStream, Reassembler, Wrap32, TCPReceiver, TCPSender, TCPPeer,
 NetworkInterface, Router, and the checkpoint-7 `tcp_eth_udp` / `fun_router` virtual network --
-follows Stanford's **CS144: Introduction to Computer Networking** and its "Minnow" lab project
-by Keith Winstein and the CS144 staff. This repository is an independent C rewrite and
+follows Stanford's **CS144: Introduction to Computer Networking** and its lab project by
+Keith Winstein and the CS144 staff -- called *Minnow* in earlier offerings and *imp* in the
+2026 version this code follows (`github.com/CS144/imp`, where the TCP socket is
+`TCPImpSocket`; earlier versions had `TCPMinnowSocket`). This repository is an independent C rewrite and
 extension: it contains no CS144 source files.
 
 `scripts/tap.sh` began as an adaptation of CS144's `scripts/tun.sh` (the `ip tuntap` and
