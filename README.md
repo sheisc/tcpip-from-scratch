@@ -107,7 +107,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_tcp_sender.c` | SYN, segment sizes, retransmission and backoff, zero-window probes, FIN timing, RST |
 | `test_wire.c` | Checksums, IPv4/TCP/Ethernet/ARP round trips, corruption detection, listening mode |
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
-| `test_network.c` | NetworkInterface ARP behaviour and Router longest-prefix match and TTL |
+| `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
 | `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, ping, the kernel's ARP table, kernel TCP client ↔ our server |
@@ -182,7 +182,7 @@ is marked `FAILED` (the other checks still run):
 | `test_tcp_sender` | `connect_sends_syn`, `syn_and_fin_together`, `payload_split_by_max_size_and_window`, `retransmit_with_backoff`, `only_oldest_segment_is_retransmitted`, `impossible_ackno_is_ignored`, `zero_window_probe_without_backoff`, `fin_waits_for_window`, `error_sets_rst` |
 | `test_wire` | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` |
 | `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
-| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `router_longest_prefix_match` |
+| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match` |
 | `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only` |
 | `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
 
@@ -223,7 +223,60 @@ program has it open). Remove everything with `scripts/tap.sh stop`.
 Starts `fun_router` and two `tcp_eth_udp` endpoints, sends 100 KB each way through the
 router, and checks the data, ARP and a clean close.
 
-### 4. Manual experiments
+### 4. ARP tests
+
+ARP is tested at four levels, from the byte format up to the real Linux kernel.
+
+**Wire format** -- `build/tests/test_wire`
+
+| Test case | Checks |
+|---|---|
+| `ethernet_and_arp_roundtrip` | An ARP request survives serialize -> Ethernet frame -> parse unchanged (28-byte message, broadcast destination, opcode, target IP); an invalid opcode is rejected |
+
+**NetworkInterface logic** -- `build/tests/test_network`
+
+| Test case | Checks |
+|---|---|
+| `arp_then_send` | Unknown next hop: one broadcast request, datagram queued; a 2nd datagram sends no 2nd request; the reply releases both to the learned MAC; the next datagram goes out at once from the cache; after 30 s the entry expires and a new request is sent |
+| `pending_request_expires` | No reply within 5 s: the request and its queued datagrams are dropped and a new request becomes possible; a late reply sends only the datagram queued after the retry |
+| `answers_arp_requests_for_our_ip` | A request for another IP gets no reply; one for our IP gets a correct reply (our MAC, sent to the asker); the asker's MAC is learned, so sending to it needs no ARP |
+| `receive_filters_by_mac` | IPv4 frames addressed to another MAC are ignored |
+| `learns_from_request_for_other_ip` | A broadcast request asking for *someone else* still teaches us the sender's mapping (no reply is sent) |
+| `refreshes_changed_mac` | When an IP shows up with a new MAC (e.g. a restarted program), the new MAC is used, and the 30 s lifetime restarts from the refresh |
+| `ignores_arp_reply_for_other_mac` | An ARP reply unicast to another host's MAC teaches us nothing and doesn't release queued datagrams; the real reply to us does |
+
+**The host on a fake TAP device** -- `build/tests/test_tap_host` (a socketpair plays the kernel; no root)
+
+| Test case | Checks |
+|---|---|
+| `answers_kernel_arp_request` | The "kernel" asks for 169.254.244.9: we reply with our MAC, to the kernel's MAC; a request for a neighbour's IP gets no reply |
+| `next_hop_uses_gateway_or_neighbor` | Off-subnet traffic: ARP for the gateway, and its reply releases the datagram to the gateway's MAC; on-subnet traffic: ARP for the neighbour itself |
+| `answers_ping` | After learning the kernel's MAC from its ARP request, the ping reply goes to that MAC without a new ARP |
+
+**The real kernel** -- `make check-tap` and `make check-router`
+
+| Check | ARP involved |
+|---|---|
+| `tap: ARP PASSED` | After the kernel pings us, `ip neigh show 169.254.244.9 dev tap144` must show our MAC: the kernel learned it through real ARP |
+| `tap: webget` / `tap: dnsget` | Each run starts with our ARP request for the gateway and needs the kernel's real reply |
+| `router: PASSED` | The router's log must contain an `ARP REQUEST` (endpoints and `fun_router` resolving each other over UDP) |
+
+Run just the ARP-related tests:
+
+    build/tests/test_wire       2>/dev/null | grep -E "_arp_|checks passed"
+    build/tests/test_network    2>/dev/null
+    build/tests/test_tap_host   2>/dev/null
+    make check-tap                                    # needs scripts/tap.sh start
+
+Watch a real exchange, including the 5 s rule and a retried request:
+
+    TAP_DEBUG=1 build/dnsget cs144.keithw.org                     # request + reply for the gateway
+    TAP_DEBUG=1 build/dnsget -s 169.254.244.77 cs144.keithw.org   # nobody answers: 2 requests, 6 s apart
+
+**Not covered:** gratuitous ARP (a host announcing its own mapping), ARP probes for duplicate
+address detection, and proxy ARP -- none of these are implemented.
+
+### 5. Manual experiments
 
 See every Ethernet frame our stack sends and receives, including the ARP exchange:
 
@@ -265,7 +318,7 @@ The virtual Internet by hand, in three terminals:
     build/tcp_eth_udp server 2050 50.0.0.1 50.9.8.7:80
     build/tcp_eth_udp client 2080 127.0.0.1:9080 80.0.0.1 80.6.5.4 50.9.8.7:80
 
-### 5. Everything at once
+### 6. Everything at once
 
     make && make check && make check-router && make check-tap
 

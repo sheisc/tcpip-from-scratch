@@ -194,6 +194,96 @@ TEST( receive_filters_by_mac )
     nic_free( &n );
 }
 
+/* Has the interface sent an IPv4 frame to `dst` as frame number `i`? */
+static bool sent_ipv4_to( const frame_log* l, int i, const ethernet_address* dst )
+{
+    return i < l->n && l->frames[i].header.type == ETHERTYPE_IPV4
+           && ethernet_address_equal( &l->frames[i].header.dst, dst );
+}
+
+TEST( learns_from_request_for_other_ip )
+{
+    /* A broadcast ARP request asking for someone else still tells us the sender's mapping. */
+    frame_log l = { 0 };
+    network_interface n;
+    nic_init( &n, "eth0", (nic_output_port){ log_fn, &l }, &MAC_US, IP_US );
+
+    ethernet_frame req = arp_frame( ARP_OPCODE_REQUEST, &MAC_THEM, IP_THEM, &ETHERNET_BROADCAST, 0x0a000009 );
+    nic_recv_frame( &n, &req );
+    CHECK_EQ( l.n, 0 ); /* not for our IP: no reply */
+
+    ipv4_datagram d = make_dgram( IP_US, IP_THEM, 64 );
+    nic_send_datagram( &n, &d, IP_THEM );
+    CHECK_EQ( l.n, 1 ); /* sent straight away: no ARP request needed */
+    CHECK( sent_ipv4_to( &l, 0, &MAC_THEM ) );
+
+    ethernet_frame_free( &req );
+    log_clear( &l );
+    nic_free( &n );
+}
+
+TEST( refreshes_changed_mac )
+{
+    /* The same IP shows up with a new MAC (e.g. the program restarted): use the new one,
+     * and restart the 30 s lifetime of the entry. */
+    static const ethernet_address MAC_NEW = { { 2, 0, 0, 0, 0, 3 } };
+    frame_log l = { 0 };
+    network_interface n;
+    nic_init( &n, "eth0", (nic_output_port){ log_fn, &l }, &MAC_US, IP_US );
+
+    ethernet_frame old_reply = arp_frame( ARP_OPCODE_REPLY, &MAC_THEM, IP_THEM, &MAC_US, IP_US );
+    nic_recv_frame( &n, &old_reply );
+    nic_tick( &n, 20000 );
+
+    ethernet_frame new_reply = arp_frame( ARP_OPCODE_REPLY, &MAC_NEW, IP_THEM, &MAC_US, IP_US );
+    nic_recv_frame( &n, &new_reply );
+    ipv4_datagram d = make_dgram( IP_US, IP_THEM, 64 );
+    nic_send_datagram( &n, &d, IP_THEM );
+    CHECK_EQ( l.n, 1 );
+    CHECK( sent_ipv4_to( &l, 0, &MAC_NEW ) );
+
+    nic_tick( &n, 20000 ); /* 40 s after the first reply, but only 20 s after the refresh */
+    ipv4_datagram d2 = make_dgram( IP_US, IP_THEM, 64 );
+    nic_send_datagram( &n, &d2, IP_THEM );
+    CHECK_EQ( l.n, 2 ); /* still cached: no ARP request */
+    CHECK( sent_ipv4_to( &l, 1, &MAC_NEW ) );
+
+    ethernet_frame_free( &old_reply );
+    ethernet_frame_free( &new_reply );
+    log_clear( &l );
+    nic_free( &n );
+}
+
+TEST( ignores_arp_reply_for_other_mac )
+{
+    /* An ARP reply sent (unicast) to another host's MAC is not for us: don't learn from it. */
+    static const ethernet_address MAC_OTHER = { { 2, 0, 0, 0, 0, 4 } };
+    frame_log l = { 0 };
+    network_interface n;
+    nic_init( &n, "eth0", (nic_output_port){ log_fn, &l }, &MAC_US, IP_US );
+
+    ipv4_datagram d = make_dgram( IP_US, IP_THEM, 64 );
+    nic_send_datagram( &n, &d, IP_THEM ); /* queued, ARP request sent */
+    CHECK_EQ( l.n, 1 );
+    CHECK( is_arp_request_for( &l.frames[0], IP_THEM ) );
+
+    ethernet_frame stray = arp_frame( ARP_OPCODE_REPLY, &MAC_THEM, IP_THEM, &MAC_OTHER, 0x0a000004 );
+    nic_recv_frame( &n, &stray );
+    CHECK_EQ( l.n, 1 );           /* the queued datagram was NOT released */
+    CHECK_EQ( n.pending_len, 1 ); /* still waiting for a reply to us */
+    CHECK_EQ( n.cache_len, 0 );   /* nothing learned */
+
+    ethernet_frame reply = arp_frame( ARP_OPCODE_REPLY, &MAC_THEM, IP_THEM, &MAC_US, IP_US );
+    nic_recv_frame( &n, &reply ); /* the real reply, addressed to us, does release it */
+    CHECK_EQ( l.n, 2 );
+    CHECK( sent_ipv4_to( &l, 1, &MAC_THEM ) );
+
+    ethernet_frame_free( &stray );
+    ethernet_frame_free( &reply );
+    log_clear( &l );
+    nic_free( &n );
+}
+
 /* ---- router ---- */
 
 /* Deliver a datagram to a router interface as if it came off the wire. */
@@ -277,6 +367,9 @@ int main( void )
     RUN( pending_request_expires );
     RUN( answers_arp_requests_for_our_ip );
     RUN( receive_filters_by_mac );
+    RUN( learns_from_request_for_other_ip );
+    RUN( refreshes_changed_mac );
+    RUN( ignores_arp_reply_for_other_mac );
     RUN( router_longest_prefix_match );
     return test_summary( "test_network" );
 }
