@@ -21,7 +21,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `wrap32.c/.h` | Converts 32-bit on-the-wire sequence numbers to 64-bit absolute positions and back |
 | `tcp_message.c/.h` | The two halves of a segment: `tcp_sender_message` (seqno, SYN, payload, FIN, RST) and `tcp_receiver_message` (ackno, window, RST); `tcp_config`; TCP constants |
 | `tcp_receiver.c/.h` | Turns incoming segments into stream bytes; computes the ackno and window to send back |
-| `tcp_sender.c/.h` | Cuts the outbound stream into segments that fit the window, keeps them until acknowledged, retransmits with exponential backoff |
+| `tcp_sender.c/.h` | Cuts the outbound stream into segments that fit min(receiver window, congestion window), keeps them until acknowledged, retransmits with exponential backoff; Reno congestion control (slow start, congestion avoidance, fast retransmit and recovery) |
 | `tcp_peer.c/.h` | One TCP endpoint = sender + receiver: splits incoming segments between them, decides when to send an ACK, decides when the connection is over |
 | `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum; converts between bytes and a `tcp_message` |
 | `tcp_over_ip.c` | `tcp_wrap_in_ip()` / `tcp_unwrap_from_ip()`: TCP message ↔ IPv4 datagram, filtering by address and port, and how a listening server locks onto its first SYN |
@@ -96,6 +96,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
 | `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
+| `test_congestion.c` | Congestion control: initial window, slow start, congestion avoidance, fast retransmit and recovery, which ACKs count as duplicates, timeouts, zero-window probes, and a bottleneck link with congestion control on and off |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
 | `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP client ↔ our server |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |

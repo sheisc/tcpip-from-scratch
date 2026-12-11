@@ -37,7 +37,7 @@ An HTTP proxy lets `apt update` and `curl` run over our TCP.
 
 | Layer | What | Files |
 |---|---|---|
-| Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, windows), the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
+| Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, flow control, Reno congestion control), the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
 | Transport | UDP: header, checksum, a socket; DNS lookups as a demo | `udp` `udp_socket` `dns` |
 | Network | IPv4 (unicast, broadcast, multicast), TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), IGMPv2, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `igmp` `router` |
 | Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |

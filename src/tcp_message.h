@@ -9,9 +9,10 @@
 #include <stdint.h>
 
 #define TCP_DEFAULT_CAPACITY 64000
-#define TCP_MAX_PAYLOAD_SIZE 1000 /* conservative max payload size for the real Internet */
-#define TCP_TIMEOUT_DFLT 1000     /* initial retransmission timeout (ms) */
-#define TCP_MAX_RETX_ATTEMPTS 8   /* give up after this many consecutive retransmissions */
+#define TCP_MAX_PAYLOAD_SIZE 1000    /* conservative max payload size for the real Internet */
+#define TCP_TIMEOUT_DFLT 1000        /* initial retransmission timeout (ms) */
+#define TCP_MAX_RETX_ATTEMPTS 8      /* give up after this many consecutive retransmissions */
+#define TCP_INITIAL_CWND_SEGMENTS 10 /* initial congestion window (RFC 6928, as Linux) */
 
 /* Sent from a TCPSender to the peer's TCPReceiver. */
 typedef struct
@@ -66,10 +67,11 @@ typedef struct
 
 typedef struct
 {
-    uint16_t rt_timeout;    /* initial RTO (ms) */
-    uint64_t recv_capacity; /* bytes */
-    uint64_t send_capacity; /* bytes */
-    uint32_t isn;           /* initial sequence number */
+    uint16_t rt_timeout;        /* initial RTO (ms) */
+    uint64_t recv_capacity;     /* bytes */
+    uint64_t send_capacity;     /* bytes */
+    uint32_t isn;               /* initial sequence number */
+    bool no_congestion_control; /* true: send whatever the receiver's window allows */
 } tcp_config;
 
 tcp_config tcp_config_default( void );

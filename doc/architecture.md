@@ -257,6 +257,49 @@ without backoff.
 
 If the app stops reading, the window shrinks to 0 and the sender stops; reading opens it again.
 
+Flow control protects the **receiver**. Congestion control, below, protects the **network**.
+
+**Congestion control** (RFC 5681, "Reno"). The sender also keeps a congestion window, `cwnd`,
+and never has more than min(receiver window, `cwnd`) in flight (`tcp_sender_window()`).
+
+| Event | Reaction |
+|---|---|
+| Connection start | `cwnd` = 10 segments (RFC 6928, as Linux); `ssthresh` = unlimited |
+| New data acknowledged, `cwnd` < `ssthresh` | **slow start**: `cwnd` += 1 segment per ACK, so it doubles every round trip |
+| New data acknowledged, `cwnd` >= `ssthresh` | **congestion avoidance**: `cwnd` += MSS x MSS / `cwnd` per ACK, about 1 segment per round trip |
+| 3 duplicate ACKs | **fast retransmit** of the missing segment at once (no waiting for the timer); `ssthresh` = flight / 2; **fast recovery**: `cwnd` = `ssthresh` + 3 segments |
+| Each further duplicate ACK in recovery | `cwnd` += 1 segment (a segment has left the network) |
+| New data acknowledged in recovery | leave recovery: `cwnd` = `ssthresh` |
+| Retransmission timeout | `ssthresh` = flight / 2 (only on the first timeout of that segment); `cwnd` = 1 segment |
+| Timeout while probing a zero window | nothing: that is the receiver, not congestion |
+
+A duplicate ACK is an ACK that repeats the last ackno while data is outstanding, in a segment
+that carries no data and doesn't change the window (RFC 5681). Only `tcp_peer` knows whether
+the segment carried data, so it passes that to `tcp_sender_receive_ack()`.
+
+A fast retransmit is decided in `receive()` but sent by the next `push()`, which `tcp_peer`
+calls right after every received segment.
+
+`tcp_config.no_congestion_control = true` turns it off (the sender then fills the receiver's
+window), which `test_congestion` uses to compare.
+
+On a simulated bottleneck link (one segment every 2 ms, a queue of 8 segments, 20 ms each way),
+sending 300 KB:
+
+| | Dropped at the bottleneck | Segments sent | Time |
+|---|---|---|---|
+| Congestion control on | 25 | 448 | 6.5 s |
+| Congestion control off | 150 | 454 | 38.3 s |
+
+Without it the sender pushes a whole 64 KB window into an 8-segment queue, again and again, and
+spends most of its time waiting for retransmission timeouts.
+
+With it, the sender finds the link's capacity and repairs most losses with fast retransmit.
+
+The price: a loss-based congestion control treats *every* loss as congestion. On a link that
+drops packets at random, regardless of load (like `test_tcp_end_to_end`'s lossy links), it slows
+down for nothing: the 10%-loss transfer there takes about 10 s instead of 7 s.
+
 **Sequence numbers.** On the wire they are 32 bits and start at a random ISN; inside, every
 position is a 64-bit absolute number (SYN = 0, first byte = 1).
 
@@ -270,9 +313,9 @@ A peer stays active until both streams are finished and everything is acknowledg
 The side whose inbound stream ended *last* also lingers for 10 x RTO after the last segment it
 received, so it can re-ACK a retransmitted FIN if its final ACK was lost.
 
-**Not implemented:** congestion control (the sender uses the whole window), RTT measurement
-(the RTO only doubles and resets), TCP options (MSS, window scaling, SACK), fast retransmit,
-delayed ACKs, and explicit states like TIME_WAIT.
+**Not implemented:** RTT measurement (the RTO only doubles and resets), TCP options (MSS,
+window scaling, SACK), NewReno's handling of several losses in one window, delayed ACKs, and
+explicit states like TIME_WAIT.
 
 ## UDP
 

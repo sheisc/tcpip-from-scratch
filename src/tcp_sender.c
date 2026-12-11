@@ -14,6 +14,29 @@ void tcp_sender_init( tcp_sender* s, uint64_t capacity, uint32_t isn, uint64_t i
     s->initial_rto_ms = initial_rto_ms;
     s->rto_ms = initial_rto_ms;
     s->window_size = 1;
+    s->congestion_control = true;
+    s->cwnd = TCP_INITIAL_CWND_SEGMENTS * TCP_MAX_PAYLOAD_SIZE;
+    s->ssthresh = UINT64_MAX;
+}
+
+void tcp_sender_set_congestion_control( tcp_sender* s, bool enabled )
+{
+    s->congestion_control = enabled;
+}
+
+uint64_t tcp_sender_window( const tcp_sender* s )
+{
+    if ( s->window_size == 0 ) {
+        return 1; /* probe a zero window */
+    }
+    return s->congestion_control ? MIN( (uint64_t)s->window_size, s->cwnd ) : s->window_size;
+}
+
+/* Loss: remember half of what was in flight as the new threshold. */
+static void halve_ssthresh( tcp_sender* s )
+{
+    const uint64_t smss = TCP_MAX_PAYLOAD_SIZE;
+    s->ssthresh = MAX( tcp_sender_sequence_numbers_in_flight( s ) / 2, 2 * smss );
 }
 
 void tcp_sender_free( tcp_sender* s )
@@ -82,8 +105,14 @@ tcp_sender_message tcp_sender_make_empty_message( const tcp_sender* s )
 
 void tcp_sender_push( tcp_sender* s, tcp_sender_transmit_fn transmit )
 {
-    /* Treat a zero window as one, so we keep probing the receiver. */
-    const uint64_t window = MAX( s->window_size, 1 );
+    /* a fast retransmit decided in receive() goes out first */
+    if ( s->resend_front && outstanding_front( s ) ) {
+        transmit.fn( transmit.ctx, outstanding_front( s ) );
+        s->timer_ms = 0; /* give the resent segment a full RTO */
+    }
+    s->resend_front = false;
+
+    const uint64_t window = tcp_sender_window( s ); /* flow and congestion control */
     byte_stream* in = &s->input;
 
     while ( !s->fin_sent && tcp_sender_sequence_numbers_in_flight( s ) < window ) {
@@ -124,19 +153,62 @@ void tcp_sender_push( tcp_sender* s, tcp_sender_transmit_fn transmit )
 
 void tcp_sender_receive( tcp_sender* s, const tcp_receiver_message* msg )
 {
+    tcp_sender_receive_ack( s, msg, false );
+}
+
+void tcp_sender_receive_ack( tcp_sender* s, const tcp_receiver_message* msg, bool segment_had_data )
+{
+    const uint64_t smss = TCP_MAX_PAYLOAD_SIZE;
     if ( msg->RST ) {
         bs_set_error( &s->input );
         return;
     }
+    const uint16_t previous_window = s->window_size;
     s->window_size = msg->window_size;
 
     if ( !msg->has_ackno ) {
         return;
     }
     const uint64_t ackno = unwrap32( msg->ackno, s->isn, s->next_seqno );
-    if ( ackno > s->next_seqno || ackno <= s->acked_seqno ) {
-        return; /* impossible ackno, or nothing new acknowledged */
+    if ( ackno > s->next_seqno ) {
+        return; /* impossible ackno */
     }
+
+    if ( ackno == s->acked_seqno ) {
+        /* A duplicate ACK (RFC 5681): same ackno, data outstanding, no data in the segment,
+         * same window. The receiver got something out of order: a segment may be lost. */
+        if ( s->congestion_control && s->out_len > 0 && !segment_had_data && msg->window_size == previous_window ) {
+            ++s->dup_acks;
+            if ( s->dup_acks == 3 && !s->in_recovery ) {
+                halve_ssthresh( s ); /* fast retransmit, then fast recovery */
+                s->cwnd = s->ssthresh + 3 * smss;
+                s->in_recovery = true;
+                s->resend_front = true;
+                ++s->fast_retransmits;
+            } else if ( s->in_recovery ) {
+                s->cwnd += smss; /* each dup ACK means a segment left the network */
+            }
+        }
+        return;
+    }
+    if ( ackno < s->acked_seqno ) {
+        return; /* old ACK */
+    }
+
+    /* new data acknowledged: grow the congestion window */
+    /* data acknowledged; the SYN takes a sequence number but isn't data, so it doesn't count */
+    const uint64_t newly_acked = ackno - s->acked_seqno - ( s->acked_seqno == 0 ? 1 : 0 );
+    if ( s->congestion_control ) {
+        if ( s->in_recovery ) {
+            s->cwnd = s->ssthresh; /* leave fast recovery: deflate the window */
+            s->in_recovery = false;
+        } else if ( s->cwnd < s->ssthresh ) {
+            s->cwnd += MIN( newly_acked, smss ); /* slow start */
+        } else {
+            s->cwnd += MAX( smss * smss / s->cwnd, 1 ); /* congestion avoidance */
+        }
+    }
+    s->dup_acks = 0;
 
     bool acked_segment = false;
     tcp_sender_message* front;
@@ -171,6 +243,17 @@ void tcp_sender_tick( tcp_sender* s, uint64_t ms_since_last_tick, tcp_sender_tra
 
     transmit.fn( transmit.ctx, front );
     if ( s->window_size > 0 ) { /* don't back off when merely probing a zero window */
+        if ( s->congestion_control ) {
+            /* a timeout is the strongest sign of congestion: start over from 1 segment
+             * (the threshold is set only for the first timeout of this segment) */
+            if ( s->consecutive_retx == 0 ) {
+                halve_ssthresh( s );
+            }
+            s->cwnd = TCP_MAX_PAYLOAD_SIZE;
+            s->dup_acks = 0;
+            s->in_recovery = false;
+            ++s->timeouts;
+        }
         ++s->consecutive_retx;
         s->rto_ms *= 2;
     }

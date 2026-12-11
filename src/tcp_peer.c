@@ -8,6 +8,7 @@ void tcp_peer_init( tcp_peer* p, const tcp_config* cfg )
     memset( p, 0, sizeof *p );
     p->cfg = *cfg;
     tcp_sender_init( &p->sender, cfg->send_capacity, cfg->isn, cfg->rt_timeout );
+    tcp_sender_set_congestion_control( &p->sender, !cfg->no_congestion_control );
     tcp_receiver_init( &p->receiver, cfg->recv_capacity );
     p->linger_after_streams_finish = true;
 }
@@ -89,7 +90,8 @@ void tcp_peer_receive( tcp_peer* p, const tcp_message* msg, tcp_transmit_fn tran
     p->need_send |= ours.has_ackno && msg->sender.seqno + 1 == ours.ackno;
 
     tcp_receiver_receive( &p->receiver, &msg->sender ); /* data half */
-    tcp_sender_receive( &p->sender, &msg->receiver );   /* ack/window half */
+    /* ack/window half; whether this segment carried data decides if it can be a duplicate ACK */
+    tcp_sender_receive_ack( &p->sender, &msg->receiver, tcp_sequence_length( &msg->sender ) > 0 );
 
     tcp_peer_push( p, transmit );
     if ( p->need_send ) {
