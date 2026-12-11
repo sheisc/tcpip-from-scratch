@@ -120,7 +120,7 @@ int tap_open( const char* dev )
     req.ifr_flags = IFF_TAP | IFF_NO_PI;
     snprintf( req.ifr_name, IFNAMSIZ, "%s", dev );
     if ( ioctl( fd, TUNSETIFF, &req ) < 0 ) {
-        die( "ioctl(TUNSETIFF, %s) -- see Troubleshooting in README.md", dev );
+        die( "ioctl(TUNSETIFF, %s) -- see doc/troubleshooting.md", dev );
     }
     wait_until_link_ready( dev );
     return fd;
