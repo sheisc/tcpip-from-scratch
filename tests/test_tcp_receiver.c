@@ -86,11 +86,13 @@ TEST( window_shrinks_and_grows )
     tcp_receiver_free( &r );
 }
 
-TEST( window_is_capped_at_uint16_max )
+TEST( window_is_the_free_space_in_bytes )
 {
+    /* the receiver reports its real free space; fitting it into the 16-bit header field (with
+     * window scaling) is tcp_peer's job, tested in test_tcp_options */
     tcp_receiver r;
     tcp_receiver_init( &r, 1000000 );
-    CHECK_EQ( tcp_receiver_send( &r ).window_size, UINT16_MAX );
+    CHECK_EQ( tcp_receiver_send( &r ).window_size, 1000000 );
     tcp_receiver_free( &r );
 }
 
@@ -125,7 +127,7 @@ int main( void )
     RUN( transmit_and_reorder );
     RUN( segment_at_isn_without_syn_is_invalid );
     RUN( window_shrinks_and_grows );
-    RUN( window_is_capped_at_uint16_max );
+    RUN( window_is_the_free_space_in_bytes );
     RUN( fin_is_acknowledged );
     RUN( rst_sets_error );
     return test_summary( "test_tcp_receiver" );

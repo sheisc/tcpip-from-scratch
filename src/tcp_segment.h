@@ -25,5 +25,8 @@ bool tcp_segment_parse( tcp_segment* seg, const void* data, size_t len, uint32_t
 /* Fill in seg->cksum for the given pseudo-header checksum. */
 void tcp_segment_compute_checksum( tcp_segment* seg, uint32_t pseudo );
 
+/* Bytes of TCP options this segment carries (MSS and window scale on SYNs). */
+size_t tcp_segment_options_length( const tcp_segment* seg );
+
 /* Append the wire format to out. */
 void tcp_segment_serialize( const tcp_segment* seg, bytes* out );

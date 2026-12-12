@@ -20,6 +20,9 @@ void tcp_sender_message_copy( tcp_sender_message* dst, const tcp_sender_message*
     dst->SYN = src->SYN;
     dst->FIN = src->FIN;
     dst->RST = src->RST;
+    dst->opt_mss = src->opt_mss;
+    dst->opt_has_wscale = src->opt_has_wscale;
+    dst->opt_wscale = src->opt_wscale;
     bytes_copy( &dst->payload, &src->payload );
 }
 

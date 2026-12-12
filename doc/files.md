@@ -22,8 +22,8 @@ Listed bottom-up within each group, which is also a good reading order.
 | `tcp_message.c/.h` | The two halves of a segment: `tcp_sender_message` (seqno, SYN, payload, FIN, RST) and `tcp_receiver_message` (ackno, window, RST); `tcp_config`; TCP constants |
 | `tcp_receiver.c/.h` | Turns incoming segments into stream bytes; computes the ackno and window to send back |
 | `tcp_sender.c/.h` | Cuts the outbound stream into segments that fit min(receiver window, congestion window), keeps them until acknowledged, retransmits with exponential backoff; Reno congestion control (slow start, congestion avoidance, fast retransmit and recovery) |
-| `tcp_peer.c/.h` | One TCP endpoint = sender + receiver: splits incoming segments between them, decides when to send an ACK, decides when the connection is over |
-| `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum; converts between bytes and a `tcp_message` |
+| `tcp_peer.c/.h` | One TCP endpoint = sender + receiver: splits incoming segments between them, decides when to send an ACK, decides when the connection is over; negotiates MSS and window scaling in the SYNs, and scales windows |
+| `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum, and the MSS and window-scale options in SYNs; converts between bytes and a `tcp_message` |
 | `tcp_over_ip.c` | `tcp_wrap_in_ip()` / `tcp_unwrap_from_ip()`: TCP message ↔ IPv4 datagram, filtering by address and port, and how a listening server locks onto its first SYN |
 | `tcp_adapter.h` | The adapter interface (fd + read/write/tick) and the four-tuple config, so the TCP socket doesn't care how packets travel |
 | `tcp_mux.c/.h` | Many TCP connections over one `tap_host`: routes each segment by its four-tuple, listening ports that keep accepting, connect from a free port, non-blocking read/write, `mux_pump` (connection to connection without a buffer), window updates, RST for unknown connections, abort after 8 retransmissions |
@@ -93,6 +93,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_udp.c` | UDP round trip through IP, checksum and pseudo-header checks, length field, DNS formats |
 | `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
 | `test_cast.c` | Broadcast, multicast and IGMP in `tap_host` against a fake TAP: MAC mapping, classification, sending without ARP, receive filters, IGMP join/leave/query, no broadcast ping replies |
+| `test_tcp_options.c` | MSS and window-scale options: the bytes on the wire, parsing Linux's SYN options, negotiation between two peers (both, one refusing, passive side not offered), the 536 default, the shift for each buffer size |
 | `test_tcp_mux.c` | Two of our stacks back to back over a socketpair: concurrent connections, RST for a closed port, giving up after retransmissions, a 300 KB relay through `mux_pump`, abort |
 | `test_tcpdump.c` | tcpdump's output for frames like our stack's (expected lines taken from the system tcpdump), hex dumps, filters and syntax errors, pcap round trips and other byte orders |
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |

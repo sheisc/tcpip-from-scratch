@@ -269,7 +269,7 @@ size_t mux_readable( const mux_conn* c )
  * now (a "window update") instead of leaving it waiting for its persist timer. */
 static void maybe_window_update( mux_conn* c, uint64_t window_before )
 {
-    const uint64_t now = MIN( bs_available_capacity( &c->peer.receiver.reasm.output ), UINT16_MAX );
+    const uint64_t now = bs_available_capacity( &c->peer.receiver.reasm.output );
     if ( window_before < 2 * TCP_MAX_PAYLOAD_SIZE && now >= window_before + 4 * TCP_MAX_PAYLOAD_SIZE
          && tcp_peer_has_ackno( &c->peer ) && !mux_failed( c ) ) {
         send_empty( c );

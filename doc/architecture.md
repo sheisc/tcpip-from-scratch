@@ -268,7 +268,7 @@ on the RARP bridge (7 of 20; 0 of 20 with it).
 
 **The pieces.** A connection endpoint is a `tcp_peer` = a `tcp_sender` + a `tcp_receiver`.
 
-Each owns a `byte_stream` (64 000 bytes by default): the sender reads the app's outbound bytes
+Each owns a `byte_stream` (256 KiB by default): the sender reads the app's outbound bytes
 from one, the receiver writes reassembled inbound bytes into the other.
 
 Every segment carries both halves: the sender's data (`tcp_sender_message`: seqno, SYN,
@@ -323,7 +323,8 @@ When the peer's window is 0 the sender still sends one byte (a probe) and retran
 without backoff.
 
 **Flow control.** The window the receiver advertises is the free space in its inbound
-`byte_stream` (at most 65 535).
+`byte_stream` -- up to 256 KiB, or at most 65 535 bytes if the peer doesn't do window scaling
+(see "TCP options" below).
 
 If the app stops reading, the window shrinks to 0 and the sender stops; reading opens it again.
 
@@ -358,17 +359,17 @@ sending 300 KB:
 
 | | Dropped at the bottleneck | Segments sent | Time |
 |---|---|---|---|
-| Congestion control on | 25 | 448 | 6.5 s |
-| Congestion control off | 150 | 454 | 38.3 s |
+| Congestion control on | 17 | 319 | 5.2 s |
+| Congestion control off | 164 | 381 | 41.4 s |
 
-Without it the sender pushes a whole 64 KB window into an 8-segment queue, again and again, and
+Without it the sender pushes a whole receiver window (256 KiB) into an 8-segment queue, again and again, and
 spends most of its time waiting for retransmission timeouts.
 
 With it, the sender finds the link's capacity and repairs most losses with fast retransmit.
 
 The price: a loss-based congestion control treats *every* loss as congestion. On a link that
-drops packets at random, regardless of load (like `test_tcp_end_to_end`'s lossy links), it slows
-down for nothing: the 10%-loss transfer there takes about 10 s instead of 7 s.
+drops packets at random, regardless of load (like `test_tcp_end_to_end`'s lossy links), it
+halves its window for nothing and so slows down.
 
 **Sequence numbers.** On the wire they are 32 bits and start at a random ISN; inside, every
 position is a 64-bit absolute number (SYN = 0, first byte = 1).
@@ -383,9 +384,42 @@ A peer stays active until both streams are finished and everything is acknowledg
 The side whose inbound stream ended *last* also lingers for 10 x RTO after the last segment it
 received, so it can re-ACK a retransmitted FIN if its final ACK was lost.
 
-**Not implemented:** RTT measurement (the RTO only doubles and resets), TCP options (MSS,
-window scaling, SACK), NewReno's handling of several losses in one window, delayed ACKs, and
-explicit states like TIME_WAIT.
+**TCP options** (in SYN segments only, `tcp_peer.c` and `tcp_segment.c`):
+
+| Option | What we send | What we do with the peer's |
+|---|---|---|
+| **MSS** (maximum segment size, RFC 9293) | 1460 = Ethernet MTU 1500 - 20 (IP) - 20 (TCP) | our segments carry at most that much (capped at 1460); without the option, 536 |
+| **Window scale** (RFC 7323) | the smallest shift that fits our buffer: 3 for 256 KiB | scale its windows up by its shift |
+
+Window scaling exists because the window field in the TCP header has 16 bits, so without it no
+more than 65 535 bytes can be in flight. At a 340 ms round trip that limits a connection to
+about 190 KB/s, whatever the link speed.
+
+The rules (RFC 7323):
+
+* It is on only if **both** SYNs carry the option. The connecting side always offers it; the
+  listening side answers with it only if the connecting side offered it.
+* The window in a SYN is never scaled.
+* After the handshake, every window on the wire is `window >> shift`; the receiver of it
+  computes `wire value << shift`.
+
+`tcp_config.no_window_scaling` turns it off. Options we don't use (SACK, timestamps) are
+skipped when parsing, so we never offer them and peers don't use them.
+
+On the wire, against a real server:
+
+    IP 169.254.244.9.29710 > 171.64.65.14.80: Flags [S], seq 252959273, win 65535, options [mss 1460,nop,wscale 3], length 0
+    IP 171.64.65.14.80 > 169.254.244.9.29710: Flags [S.], seq 1210926050, ack 252959274, win 64240, options [mss 1460,nop,wscale 10], length 0
+    IP 169.254.244.9.29710 > 171.64.65.14.80: Flags [.], ack 1, win 32768, length 0
+
+`win 32768` in the last line means 32768 << 3 = 262 144 bytes: our whole buffer.
+
+Through the HTTP proxy this raised a 1.8 MB download from about 172-187 KB/s to 435-480 KB/s
+(the kernel's own TCP got 390-630 KB/s from the same mirror at the same time).
+
+**Not implemented:** RTT measurement (the RTO only doubles and resets), SACK and timestamps,
+NewReno's handling of several losses in one window, delayed ACKs, and explicit states like
+TIME_WAIT.
 
 ## UDP
 
@@ -416,7 +450,7 @@ gets retried.
 | | TCP | UDP |
 |---|---|---|
 | Header | 20 bytes (`tcp_segment.c`) | 8 bytes (`udp.c`) |
-| State per connection | sender + receiver + two 64 KB streams + retransmission queue | a local port |
+| State per connection | sender + receiver + two 256 KiB streams + retransmission queue | a local port |
 | Lost packet | retransmitted by `tcp_sender_tick` | the app notices (timeout) and retries |
 | Reordering | fixed by the `reassembler` | the app sees datagrams as they arrive |
 | Too fast for the receiver | window shrinks, sender waits | datagrams are dropped |

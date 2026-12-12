@@ -8,6 +8,7 @@
 #include "test.h"
 #include "util.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -22,6 +23,10 @@ static void pair( tcp_mux* a, tcp_mux* b, uint16_t rto_ms )
         perror( "socketpair" );
         exit( 1 );
     }
+    /* non-blocking, like a TAP device: a full queue drops frames instead of blocking the writer
+     * (both stacks run in this one thread, so a blocking write would deadlock) */
+    fcntl( sv[0], F_SETFL, O_NONBLOCK );
+    fcntl( sv[1], F_SETFL, O_NONBLOCK );
     mux_init_fd( a, sv[0], IP_A, 24, IP_B );
     mux_init_fd( b, sv[1], IP_B, 24, IP_A );
     a->cfg.rt_timeout = b->cfg.rt_timeout = rto_ms; /* short, so lingering ends quickly */

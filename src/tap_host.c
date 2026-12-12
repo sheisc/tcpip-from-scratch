@@ -37,10 +37,13 @@ static void tap_transmit( void* ctx, const network_interface* nic, const etherne
     bytes b;
     bytes_init( &b );
     ethernet_frame_serialize( frame, &b );
-    if ( write( h->fd, b.data, b.len ) != (ssize_t)b.len ) {
+    if ( write( h->fd, b.data, b.len ) == (ssize_t)b.len ) {
+        ++h->frames_out;
+    } else if ( errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS ) {
+        ++h->frames_dropped; /* the link's queue is full: drop it, as a busy network does (TCP resends) */
+    } else {
         die( "write to TAP device" );
     }
-    ++h->frames_out;
     bytes_free( &b );
 }
 

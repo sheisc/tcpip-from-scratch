@@ -14,9 +14,18 @@ void tcp_sender_init( tcp_sender* s, uint64_t capacity, uint32_t isn, uint64_t i
     s->initial_rto_ms = initial_rto_ms;
     s->rto_ms = initial_rto_ms;
     s->window_size = 1;
+    s->mss = TCP_MAX_PAYLOAD_SIZE;
     s->congestion_control = true;
-    s->cwnd = TCP_INITIAL_CWND_SEGMENTS * TCP_MAX_PAYLOAD_SIZE;
+    s->cwnd = TCP_INITIAL_CWND_SEGMENTS * s->mss;
     s->ssthresh = UINT64_MAX;
+}
+
+void tcp_sender_set_mss( tcp_sender* s, uint64_t mss )
+{
+    s->mss = MAX( MIN( mss, (uint64_t)TCP_ADVERTISED_MSS ), (uint64_t)64 );
+    if ( s->next_seqno <= 1 ) { /* no data sent yet: the initial window counts in these segments */
+        s->cwnd = TCP_INITIAL_CWND_SEGMENTS * s->mss;
+    }
 }
 
 void tcp_sender_set_congestion_control( tcp_sender* s, bool enabled )
@@ -35,7 +44,7 @@ uint64_t tcp_sender_window( const tcp_sender* s )
 /* Loss: remember half of what was in flight as the new threshold. */
 static void halve_ssthresh( tcp_sender* s )
 {
-    const uint64_t smss = TCP_MAX_PAYLOAD_SIZE;
+    const uint64_t smss = s->mss;
     s->ssthresh = MAX( tcp_sender_sequence_numbers_in_flight( s ) / 2, 2 * smss );
 }
 
@@ -126,7 +135,7 @@ void tcp_sender_push( tcp_sender* s, tcp_sender_transmit_fn transmit )
         }
 
         /* payload: as much as fits in the window, up to the max segment size */
-        uint64_t want = MIN( MIN( room, (uint64_t)TCP_MAX_PAYLOAD_SIZE ), bs_bytes_buffered( in ) );
+        uint64_t want = MIN( MIN( room, s->mss ), bs_bytes_buffered( in ) );
         bytes_reserve( &msg.payload, want );
         msg.payload.len = bs_read( in, msg.payload.data, want );
         room -= msg.payload.len;
@@ -158,12 +167,12 @@ void tcp_sender_receive( tcp_sender* s, const tcp_receiver_message* msg )
 
 void tcp_sender_receive_ack( tcp_sender* s, const tcp_receiver_message* msg, bool segment_had_data )
 {
-    const uint64_t smss = TCP_MAX_PAYLOAD_SIZE;
+    const uint64_t smss = s->mss;
     if ( msg->RST ) {
         bs_set_error( &s->input );
         return;
     }
-    const uint16_t previous_window = s->window_size;
+    const uint32_t previous_window = s->window_size;
     s->window_size = msg->window_size;
 
     if ( !msg->has_ackno ) {
@@ -249,7 +258,7 @@ void tcp_sender_tick( tcp_sender* s, uint64_t ms_since_last_tick, tcp_sender_tra
             if ( s->consecutive_retx == 0 ) {
                 halve_ssthresh( s );
             }
-            s->cwnd = TCP_MAX_PAYLOAD_SIZE;
+            s->cwnd = s->mss;
             s->dup_acks = 0;
             s->in_recovery = false;
             ++s->timeouts;

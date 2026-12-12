@@ -33,7 +33,8 @@ typedef struct
     uint64_t consecutive_retx; /* consecutive retransmissions of the oldest segment */
     uint64_t next_seqno;       /* absolute seqno of the next byte to send */
     uint64_t acked_seqno;      /* highest absolute ackno received */
-    uint16_t window_size;      /* receiver's advertised window (starts at 1) */
+    uint32_t window_size;      /* receiver's advertised window in bytes (starts at 1) */
+    uint64_t mss;              /* largest payload per segment (the peer's MSS) */
     bool syn_sent;
     bool fin_sent;
 
@@ -71,6 +72,9 @@ tcp_sender_message tcp_sender_make_empty_message( const tcp_sender* s );
 
 uint64_t tcp_sender_sequence_numbers_in_flight( const tcp_sender* s );
 uint64_t tcp_sender_consecutive_retransmissions( const tcp_sender* s );
+
+/* The peer's maximum segment size, from its SYN (or TCP_DEFAULT_MSS if it sent none). */
+void tcp_sender_set_mss( tcp_sender* s, uint64_t mss );
 
 /* Turn congestion control off (send up to the receiver's window) or on (the default). */
 void tcp_sender_set_congestion_control( tcp_sender* s, bool enabled );

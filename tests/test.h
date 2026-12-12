@@ -26,6 +26,7 @@ static const char* test_current;
         const int before_ = test_failures;                                                                         \
         name();                                                                                                    \
         printf( "%-50s %s\n", #name, test_failures == before_ ? "ok" : "FAILED" );                                 \
+        fflush( stdout ); /* so a hanging test still shows how far it got */                                       \
     } while ( 0 )
 
 #define CHECK( cond )                                                                                              \

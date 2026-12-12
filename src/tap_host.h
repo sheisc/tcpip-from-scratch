@@ -48,7 +48,7 @@ typedef struct
     uint32_t netmask; /* e.g. 0xffffff00 for /24 */
     uint32_t gateway; /* default router */
     uint64_t last_tick_ms;
-    uint64_t frames_in, frames_out, pings_answered;
+    uint64_t frames_in, frames_out, frames_dropped, pings_answered;
     uint32_t groups[TAP_MAX_GROUPS]; /* multicast groups joined */
     unsigned group_refs[TAP_MAX_GROUPS];
     size_t n_groups;

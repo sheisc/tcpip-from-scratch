@@ -48,7 +48,7 @@ tcp_receiver_message tcp_receiver_send( const tcp_receiver* r )
     const byte_stream* out = &r->reasm.output;
     tcp_receiver_message m = { 0 };
 
-    m.window_size = (uint16_t)MIN( bs_available_capacity( out ), UINT16_MAX );
+    m.window_size = (uint32_t)MIN( bs_available_capacity( out ), TCP_MAX_WINDOW ); /* tcp_peer scales it */
     m.RST = bs_has_error( out );
     if ( r->has_isn ) {
         /* +1 for the SYN, +1 more once the FIN has been reassembled */

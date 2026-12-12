@@ -55,7 +55,7 @@ Notes:
   security); `https_proxy` and `HTTPS_PROXY` both work.
 * Each download shows up as a line in the proxy's terminal; `sudo build/tcpdump -i tap144 -n tcp`
   shows the packets.
-* Expect about 150-200 KB/s: a 100 MB file takes around 10 minutes.
+* Expect about 450 KB/s: a 100 MB file takes around 4 minutes.
 * `curl: (7) Failed to connect to 169.254.244.9 port 3128 ... No route to host` means the proxy
   isn't running: the kernel's ARP request for 169.254.244.9 went unanswered.
 
@@ -92,7 +92,7 @@ What you will see:
 
 Notes:
 
-* Pages load, but slowly: about 150-200 KB/s per connection. Chrome opens several connections at
+* Pages load, though more slowly than directly: about 450 KB/s per connection. Chrome opens several connections at
   once, which the proxy handles in parallel.
 * Chrome sends the host name to the proxy, so the proxy, not Chrome, looks up the address.
 * Chrome does not use QUIC (HTTP/3 over UDP) through an HTTP proxy, so everything goes over TCP.
@@ -106,7 +106,12 @@ through the proxy, as the capture below shows. The automated tests (`make check-
 ### Reading a capture
 
 A few lines of `sudo tcpdump -eni tap144` while Chrome downloaded a large file over HTTPS
-(shortened here: `...` stands for repeated lines):
+(shortened here: `...` stands for repeated lines).
+
+This capture was taken **before** our TCP sent the MSS and window-scale options. Today the
+server would send segments of up to 1460 bytes, our segments to Chrome could be up to 1460
+bytes, and both windows would be scaled (see
+[TCP options](architecture.md#tcp)). The rest still applies:
 
     10:13:11.201445 66:90:18:d4:4c:1a > 36:f8:7b:63:27:fd, ethertype IPv4 (0x0800), length 590: 203.37.15.144.443 > 169.254.244.9.41147: Flags [.], seq 4918421:4918957, ack 22154, win 65535, length 536
     10:13:11.201446 66:90:18:d4:4c:1a > 36:f8:7b:63:27:fd, ethertype IPv4 (0x0800), length 590: 203.37.15.144.443 > 169.254.244.9.41147: Flags [.], seq 4918957:4919493, ack 22154, win 65535, length 536
@@ -202,8 +207,9 @@ works while `build/httpproxy` is running, so remove the file afterwards.
 
 ## Limits
 
-* **Speed:** about 150-200 KB/s per connection, against 530 KB/s directly from the same mirror.
-  Our TCP has no window scaling (at most 64 KB in flight per round trip) and advertises no MSS.
+* **Speed:** about 435-480 KB/s per connection, against 390-630 KB/s for the kernel's own TCP
+  from the same mirror. The rest of the gap: no SACK, no RTT measurement, and loss-based
+  congestion control (see [How it works](architecture.md#tcp)).
 * **One request per client connection** (`Connection: close`).
 * **Names** are resolved by the kernel's resolver.
 * **No proxy authentication.**

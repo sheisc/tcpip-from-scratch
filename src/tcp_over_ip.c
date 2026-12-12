@@ -12,7 +12,8 @@ void tcp_wrap_in_ip( const tcp_ip_config* cfg, const tcp_message* msg, ipv4_data
     d->header = ipv4_header_default();
     d->header.src = cfg->src_ip;
     d->header.dst = cfg->dst_ip;
-    d->header.len = (uint16_t)( IPV4_HEADER_LENGTH + TCP_HEADER_LENGTH + msg->sender.payload.len );
+    d->header.len = (uint16_t)( IPV4_HEADER_LENGTH + TCP_HEADER_LENGTH + tcp_segment_options_length( &seg )
+                                + msg->sender.payload.len );
 
     /* The TCP checksum also covers a "pseudo-header" built from the IP header. */
     tcp_segment_compute_checksum( &seg, ipv4_pseudo_checksum( &d->header ) );

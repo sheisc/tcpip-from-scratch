@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "tcp_peer.h"
+#include "util.h"
 
 #include <string.h>
 
@@ -11,6 +12,11 @@ void tcp_peer_init( tcp_peer* p, const tcp_config* cfg )
     tcp_sender_set_congestion_control( &p->sender, !cfg->no_congestion_control );
     tcp_receiver_init( &p->receiver, cfg->recv_capacity );
     p->linger_after_streams_finish = true;
+
+    /* the smallest shift that lets our whole receive buffer be announced */
+    while ( p->our_wscale < TCP_MAX_WSCALE && ( 65535ULL << p->our_wscale ) < cfg->recv_capacity ) {
+        ++p->our_wscale;
+    }
 }
 
 void tcp_peer_free( tcp_peer* p )
@@ -31,6 +37,20 @@ static void send_full( tcp_peer* p, const tcp_sender_message* sm, tcp_transmit_f
     tcp_message msg;
     msg.sender = *sm; /* shallow copy: borrowed payload, not freed here */
     msg.receiver = tcp_receiver_send( &p->receiver );
+
+    if ( sm->SYN ) {
+        /* Our SYN announces the largest segment we accept, and offers window scaling -- as the
+         * passive side only if the peer's SYN offered it too (RFC 7323). The window in a SYN
+         * is never scaled. */
+        msg.sender.opt_mss = TCP_ADVERTISED_MSS;
+        msg.sender.opt_has_wscale = !p->cfg.no_window_scaling && ( !p->syn_received || p->peer_offered_wscale );
+        msg.sender.opt_wscale = p->our_wscale;
+        msg.receiver.window_size = MIN( msg.receiver.window_size, UINT16_MAX );
+    } else if ( p->wscale_on ) {
+        msg.receiver.window_size = MIN( msg.receiver.window_size >> p->our_wscale, UINT16_MAX );
+    } else {
+        msg.receiver.window_size = MIN( msg.receiver.window_size, UINT16_MAX );
+    }
     transmit.fn( transmit.ctx, &msg );
     p->need_send = false;
 }
@@ -89,9 +109,23 @@ void tcp_peer_receive( tcp_peer* p, const tcp_message* msg, tcp_transmit_fn tran
     const tcp_receiver_message ours = tcp_receiver_send( &p->receiver );
     p->need_send |= ours.has_ackno && msg->sender.seqno + 1 == ours.ackno;
 
+    /* The peer's SYN carries its options: its MSS sizes our segments, and window scaling is on
+     * when both SYNs offered it. */
+    if ( msg->sender.SYN && !msg->sender.RST ) {
+        p->syn_received = true;
+        tcp_sender_set_mss( &p->sender, msg->sender.opt_mss ? msg->sender.opt_mss : TCP_DEFAULT_MSS );
+        p->peer_offered_wscale = msg->sender.opt_has_wscale && !p->cfg.no_window_scaling;
+        p->peer_wscale = msg->sender.opt_wscale;
+        p->wscale_on = p->peer_offered_wscale;
+    }
+    tcp_receiver_message rx = msg->receiver; /* the window on the wire -> bytes */
+    if ( p->wscale_on && !msg->sender.SYN ) {
+        rx.window_size = (uint32_t)MIN( (uint64_t)rx.window_size << p->peer_wscale, TCP_MAX_WINDOW );
+    }
+
     tcp_receiver_receive( &p->receiver, &msg->sender ); /* data half */
     /* ack/window half; whether this segment carried data decides if it can be a duplicate ACK */
-    tcp_sender_receive_ack( &p->sender, &msg->receiver, tcp_sequence_length( &msg->sender ) > 0 );
+    tcp_sender_receive_ack( &p->sender, &rx, tcp_sequence_length( &msg->sender ) > 0 );
 
     tcp_peer_push( p, transmit );
     if ( p->need_send ) {

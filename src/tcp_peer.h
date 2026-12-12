@@ -17,6 +17,13 @@ typedef struct
     tcp_receiver receiver;
     bool need_send;
     bool linger_after_streams_finish;
+
+    /* TCP options negotiated in the SYNs (RFC 7323 window scaling, RFC 9293 MSS) */
+    uint8_t our_wscale;  /* shift we announce: our window on the wire = window >> our_wscale */
+    uint8_t peer_wscale; /* shift the peer announced */
+    bool syn_received;   /* we have seen the peer's SYN */
+    bool peer_offered_wscale;
+    bool wscale_on; /* both SYNs carried the option: windows are scaled from now on */
     uint64_t cumulative_time;
     uint64_t time_of_last_receipt;
 } tcp_peer;
