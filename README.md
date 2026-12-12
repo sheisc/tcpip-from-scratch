@@ -6,7 +6,8 @@
 
 ## Learn from AI. Grow with AI.
 
-A userspace TCP/IP stack written from scratch in plain C11, for learning how networking works end to end.
+A userspace TCP/IP stack written from scratch in plain C11, for learning how networking works at every
+layer: end to end between hosts (TCP, UDP) and hop by hop on each link (Ethernet, ARP, routing).
 
 Its design follows the Stanford CS144 lab project (called *Minnow* in earlier offerings and
 *imp* in the 2026 version this code follows; see [Credits](#credits)).
