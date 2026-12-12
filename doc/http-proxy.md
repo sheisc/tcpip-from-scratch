@@ -103,15 +103,23 @@ This was tried with Chrome on a machine with a display (the build machine has no
 through the proxy, as the capture below shows. The automated tests (`make check-proxy`) use
 `curl` and `apt`.
 
-### Reading a capture
+### Reading a capture: before and after MSS and window scaling
 
-A few lines of `sudo tcpdump -eni tap144` while Chrome downloaded a large file over HTTPS
-(shortened here: `...` stands for repeated lines).
+Two captures of `sudo tcpdump -eni tap144` while Chrome downloaded over HTTPS through the
+proxy: one taken before our TCP sent the MSS and window-scale options, one after (see
+[TCP options](architecture.md#tcp)). `...` stands for lines left out.
 
-This capture was taken **before** our TCP sent the MSS and window-scale options. Today the
-server would send segments of up to 1460 bytes, our segments to Chrome could be up to 1460
-bytes, and both windows would be scaled (see
-[TCP options](architecture.md#tcp)). The rest still applies:
+In both, two TCP connections share the link:
+
+* the **upstream leg**: our TCP (169.254.244.9, a high port) talking to the HTTPS server on port
+  443, through the kernel's NAT;
+* the **client leg**: our proxy (169.254.244.9 port 3128) talking to Chrome (169.254.244.1),
+  through the kernel's TCP.
+
+Every frame is between our stack's MAC (random each run: `36:f8:...` before, `9e:c6:...` after)
+and the kernel's side of `tap144` (`66:90:18:d4:4c:1a`).
+
+#### Before
 
     10:13:11.201445 66:90:18:d4:4c:1a > 36:f8:7b:63:27:fd, ethertype IPv4 (0x0800), length 590: 203.37.15.144.443 > 169.254.244.9.41147: Flags [.], seq 4918421:4918957, ack 22154, win 65535, length 536
     10:13:11.201446 66:90:18:d4:4c:1a > 36:f8:7b:63:27:fd, ethertype IPv4 (0x0800), length 590: 203.37.15.144.443 > 169.254.244.9.41147: Flags [.], seq 4918957:4919493, ack 22154, win 65535, length 536
@@ -127,39 +135,62 @@ bytes, and both windows would be scaled (see
     10:13:11.201575 36:f8:7b:63:27:fd > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 342: 169.254.244.9.3128 > 169.254.244.1.51456: Flags [.], seq 4919780:4920068, ack 22412, win 64000, length 288
     10:13:11.201584 66:90:18:d4:4c:1a > 36:f8:7b:63:27:fd, ethertype IPv4 (0x0800), length 54: 169.254.244.1.51456 > 169.254.244.9.3128: Flags [.], ack 4920068, win 65535, length 0
 
-**Two TCP connections share the link.** Every frame is between the same two MAC addresses:
-`36:f8:7b:63:27:fd` is our stack (random each run), `66:90:18:d4:4c:1a` is the kernel's side of
-`tap144`.
+#### After
 
-| Connection | What it is |
-|---|---|
-| `203.37.15.144.443` <-> `169.254.244.9.41147` | the upstream leg: our TCP talking to the HTTPS server, through the kernel's NAT |
-| `169.254.244.9.3128` <-> `169.254.244.1.51456` | the client leg: our TCP (the proxy) talking to Chrome, through the kernel's TCP |
+    11:27:48.199393 66:90:18:d4:4c:1a > 9e:c6:f2:12:86:71, ethertype IPv4 (0x0800), length 1466: 172.217.113.4.443 > 169.254.244.9.35799: Flags [P.], seq 838306:839718, ack 2668, win 1045, length 1412
+    11:27:48.199401 66:90:18:d4:4c:1a > 9e:c6:f2:12:86:71, ethertype IPv4 (0x0800), length 1466: 172.217.113.4.443 > 169.254.244.9.35799: Flags [.], seq 839718:841130, ack 2668, win 1045, length 1412
+    ...
+    11:27:48.199403 66:90:18:d4:4c:1a > 9e:c6:f2:12:86:71, ethertype IPv4 (0x0800), length 1376: 172.217.113.4.443 > 169.254.244.9.35799: Flags [P.], seq 845366:846688, ack 2668, win 1045, length 1322
+    11:27:48.199418 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 54: 169.254.244.9.35799 > 172.217.113.4.443: Flags [.], ack 839718, win 32591, length 0
+    11:27:48.199433 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 54: 169.254.244.9.35799 > 172.217.113.4.443: Flags [.], ack 841130, win 32415, length 0
+    ...
+    11:27:48.199476 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 54: 169.254.244.9.35799 > 172.217.113.4.443: Flags [.], ack 846688, win 31720, length 0
+    11:27:48.199484 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 1514: 169.254.244.9.3128 > 169.254.244.1.39430: Flags [.], seq 838345:839805, ack 2920, win 32768, length 1460
+    11:27:48.199489 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 1514: 169.254.244.9.3128 > 169.254.244.1.39430: Flags [.], seq 839805:841265, ack 2920, win 32768, length 1460
+    ...
+    11:27:48.199504 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 1136: 169.254.244.9.3128 > 169.254.244.1.39430: Flags [.], seq 845645:846727, ack 2920, win 32768, length 1082
+    11:27:48.199509 66:90:18:d4:4c:1a > 9e:c6:f2:12:86:71, ethertype IPv4 (0x0800), length 54: 169.254.244.1.39430 > 169.254.244.9.3128: Flags [.], ack 846727, win 1003, length 0
+    11:27:48.199781 66:90:18:d4:4c:1a > 9e:c6:f2:12:86:71, ethertype IPv4 (0x0800), length 93: 169.254.244.1.39430 > 169.254.244.9.3128: Flags [P.], seq 2920:2959, ack 846727, win 1003, length 39
+    11:27:48.199793 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 54: 169.254.244.9.3128 > 169.254.244.1.39430: Flags [.], ack 2959, win 32763, length 0
+    11:27:48.199801 9e:c6:f2:12:86:71 > 66:90:18:d4:4c:1a, ethertype IPv4 (0x0800), length 93: 169.254.244.9.35799 > 172.217.113.4.443: Flags [.], seq 2668:2707, ack 846688, win 32768, length 39
 
-**The upstream leg:**
+#### Side by side
 
-* The server sends **536-byte segments** (`length 536`). That is TCP's default maximum segment
-  size, used when the other side announces none -- and our SYNs carry no MSS option.
-* Our stack **ACKs every segment** (`ack 4916277`, `4916813`, ..., 536 apart): there are no
-  delayed ACKs.
-* The **window shrinks** with each ACK (`win 63464`, `62928`, ..., `59712`). Each segment waits
-  in our 64 000-byte receive buffer until the proxy pumps it on to Chrome, and the window is that
-  buffer's free space: flow control at work. (`63464` = 64 000 - 536.)
-* `seq 4918421`: about 4.9 MB has already come down this connection.
+| | Before | After |
+|---|---|---|
+| Server -> us, segment size | `length 536`: TCP's default, because our SYN announced no MSS | `length 1412`: the server's choice, at most the 1460 we announced (servers may send less, e.g. to leave room for their own network's headers) |
+| Us -> Chrome, segment size | `length 1000`: our old fixed size | `length 1460`: the MSS the kernel announced; a full 1514-byte Ethernet frame |
+| Our window | `win 63464`, `62928`, ...: bytes, at most 65 535 | `win 32591`, `32415`, ...: scaled; multiply by 8 (our shift of 3) |
+| The other sides' windows | `win 65535`: no scaling in use | `win 1045` (Google), `win 1003` (the kernel): scaled by shifts from their own SYNs |
+| Most data in flight to us | 64 000 bytes (our buffer, under the 65 535 limit) | 256 KiB (our buffer) |
 
-**The client leg:**
+#### What both show
 
-* Our stack sends Chrome **1000-byte segments** (`length 1000`), our own maximum payload size: the
-  bytes are re-cut into our segment size, not forwarded packet by packet.
-* Several segments are in flight before the kernel ACKs: the congestion window isn't holding it
-  back on this fast local link.
-* The kernel's window shows as `win 65535`: our SYN offered no window scaling, so Linux can't
-  announce more than 65 535 bytes.
+**Flow control, to the byte.** Our window is the free space in our receive buffer, which
+shrinks as segments arrive and wait for the proxy to pump them on.
 
-**The two legs carry the same bytes.** Upstream, the last byte acknowledged is `4920029`; towards
-Chrome, the last byte sent is `4920068`. The difference, 39 bytes, is exactly the proxy's own
-reply that opened the tunnel, `HTTP/1.1 200 Connection established\r\n\r\n`. Apart from that,
-every byte from the server reached Chrome unchanged.
+* Before: `63464` = 64 000 - 536, then 536 less with each segment.
+* After: start from 262 144 (256 KiB), subtract each segment's length, and shift right by 3:
+  262 144 - 1412 = 260 732, and 260 732 >> 3 = `32591`; then `32415`, `32238`, `32062`,
+  `31885`, and, after the last 1322-byte segment, `31720` -- all six values in the capture.
+
+**An ACK for every segment.** Six segments arrive, six ACKs go back: our TCP has no delayed
+ACKs, which would usually acknowledge every second segment.
+
+**The relay is exact, in both directions.**
+
+* Downloads: upstream the last byte acknowledged is `846688`; towards Chrome the last byte sent
+  is `846727` (before: `4920029` and `4920068`). Both times the difference is **39 bytes**:
+  exactly the proxy's own reply that opened the tunnel,
+  `HTTP/1.1 200 Connection established\r\n\r\n`. Every other byte from the server reached
+  Chrome unchanged.
+* Uploads (after): Chrome sends 39 bytes (`seq 2920:2959`, probably a small TLS record) and we
+  forward exactly those 39 bytes upstream (`seq 2668:2707`). The offset, 2920 - 2668 = **252
+  bytes**, is Chrome's `CONNECT` request, which the proxy read itself and didn't forward.
+
+**Our stack is fast; the time goes to the Internet.** In the "after" capture the server's
+segments arrive at `.199393`-`.199403`, we have ACKed them all by `.199476`, and the data has
+gone on to Chrome by `.199504`: about 0.1 ms inside our code.
 
 ## How HTTPS goes through the proxy
 
