@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="doc/logo.svg" alt="AT logo" width="160">
+</p>
+
 # AT: AI-generated TCP/IP from Scratch
 
 ## Learn from AI. Grow with AI.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- AT: AI-generated TCP/IP from Scratch. The letters are shapes, not text, so the logo
+     looks the same everywhere: an "A" and a "T", and three hosts on a link with a packet. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">AT: AI-generated TCP/IP from Scratch</title>
+  <rect x="0" y="0" width="256" height="256" rx="44" fill="#1e293b"/>
+  <path d="M 46 196 L 92 58 L 120 58 L 166 196 L 137 196 L 127 164 L 85 164 L 75 196 Z M 92 140 L 120 140 L 106 96 Z" fill="#f8fafc" fill-rule="evenodd"/>
+  <rect x="148" y="58" width="68" height="26" fill="#38bdf8"/>
+  <rect x="170" y="84" width="24" height="112" fill="#38bdf8"/>
+  <line x1="58" y1="226" x2="198" y2="226" stroke="#64748b" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="58" cy="226" r="9" fill="#e2e8f0"/>
+  <circle cx="128" cy="226" r="9" fill="#e2e8f0"/>
+  <circle cx="198" cy="226" r="9" fill="#e2e8f0"/>
+  <rect x="152" y="219" width="20" height="14" rx="3" fill="#fbbf24"/>
+</svg>
