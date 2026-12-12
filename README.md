@@ -104,6 +104,7 @@ Then:
     make check                    # unit tests (no root, no network)
     scripts/tap.sh start          # once per boot: create tap144 (asks for sudo; safe to repeat)
     make check-tap                # real kernel + real Internet over tap144
+    scripts/rarp_lab.sh start     # once per boot, only for make check-rarp (asks for sudo)
     build/webget cs144.keithw.org /hello
     build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
     build/udpcast send 169.254.244.255 hello   # a UDP broadcast on tap144
@@ -129,7 +130,10 @@ IP forwarding (`/proc/sys/net/ipv4/ip_forward`) switched on, because other softw
 machine may rely on it; turn it off yourself with `sudo sysctl net.ipv4.ip_forward=0` if you
 know nothing else needs it.
 
-`tap144` is not persistent: it is also gone after a reboot.
+`tap144` and the RARP lab are not persistent: both are also gone after a reboot. A live test
+then stops with `tap144 is missing: run 'scripts/tap.sh start' first`; run the two `start`
+commands above again. To run every test at once, see
+[Everything at once](doc/testing.md#6-everything-at-once).
 
 ## Documentation
 

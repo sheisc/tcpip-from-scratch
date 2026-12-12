@@ -195,5 +195,89 @@ The virtual Internet by hand, in three terminals:
 
 ## 6. Everything at once
 
+The live tests need two sets of devices. A reboot removes both, so create them once per boot
+(both scripts ask for sudo and are safe to repeat):
+
+    scripts/tap.sh start              # tap144: check-tap, check-cast, check-tcpdump, check-proxy, check-raw
+    scripts/rarp_lab.sh start         # br-rarp and its two ports: check-rarp
+
+Without them, `make check-tap` stops at once with `tap144 is missing: run 'scripts/tap.sh start'
+first` (and `make check-rarp` with `br-rarp is missing`). `make check` and `make check-router`
+need neither.
+
+Then:
+
     make && make check && make check-router && make check-tap && make check-cast && make check-rarp \
          && make check-tcpdump && make check-proxy && make check-raw
+
+
+```sh
+tcpip-from-scratch$ scripts/tap.sh start
+tap144: already exists
+
+tcpip-from-scratch$ scripts/rarp_lab.sh start
+br-rarp: ready -- ports tap-rarp-srv tap-rarp-cli
+
+tcpip-from-scratch$ make && make check && make check-router && make check-tap && make check-cast && make check-rarp \
+     && make check-tcpdump && make check-proxy && make check-raw
+
+make: Nothing to be done for 'all'.
+test_byte_stream: all 30 checks passed
+test_cast: all 91 checks passed
+test_congestion: all 41 checks passed
+test_icmp: all 26 checks passed
+test_network: all 48 checks passed
+test_rarp: all 37 checks passed
+test_reassembler: all 27 checks passed
+test_tap_host: all 54 checks passed
+test_tcp_end_to_end: all 28 checks passed
+test_tcp_mux: all 35 checks passed
+test_tcp_options: all 42 checks passed
+test_tcp_receiver: all 19 checks passed
+test_tcp_sender: all 43 checks passed
+test_tcpdump: all 70 checks passed
+test_udp: all 36 checks passed
+test_wire: all 35 checks passed
+test_wrap32: all 12 checks passed
+tests/router_t.sh
+router: PASSED (299 IPv4 frames routed)
+tests/tap_t.sh
+tap: webget PASSED
+tap: dnsget PASSED (cs144.keithw.org -> 171.64.65.14)
+tap: our ping PASSED (3/3 replies from 8.8.8.8)
+tap: kernel ping PASSED (3 received)
+tap: ARP PASSED (kernel learned 169.254.244.9 is at 5e:b0:dc:a8:fa:3b)
+tap: kernel TCP client <-> our TCP server PASSED
+tap: our TCP client <-> kernel TCP server PASSED
+tests/cast_t.sh
+cast: our broadcast to 255.255.255.255 -> kernel PASSED
+cast: our broadcast to 169.254.244.255 -> kernel PASSED
+cast: our multicast to 239.1.2.3 -> kernel (which joined) PASSED
+cast: kernel subnet broadcast -> our stack PASSED
+cast: kernel limited broadcast -> our stack PASSED
+cast: kernel multicast -> our stack (joined 239.1.2.3) PASSED
+cast: kernel multicast -> our stack (NOT joined) filtered PASSED
+cast: no reply to a broadcast ping PASSED
+tests/rarp_t.sh
+rarp: known MAC PASSED (02:00:00:00:00:42 is 10.144.0.42 (answered by 10.144.0.1, de:6f:5a:d4:e6:7d))
+rarp: second MAC PASSED (02:00:00:00:00:43 is 10.144.0.43)
+rarp: unknown MAC PASSED (server saw it, stayed silent, client gave up)
+tests/tcpdump_t.sh
+tcpdump: live capture PASSED (25 packets: ARP, ICMP, DNS, UDP broadcast, TCP/HTTP)
+tcpdump: live output identical to the system tcpdump PASSED (25 lines)
+tcpdump: our -w file read by the system tcpdump PASSED (25 packets)
+tcpdump: system -w file read by ours PASSED (25 packets)
+tcpdump: -c 2 with filter 'icmp' PASSED
+tests/proxy_t.sh
+proxy: HTTP GET PASSED
+proxy: HTTPS CONNECT tunnel PASSED
+proxy: 1.8 MB download identical to a direct one PASSED
+proxy: 4 parallel requests PASSED
+proxy: error responses (502, 400) PASSED
+proxy: apt-get update PASSED (nothing new; 9 Ubuntu requests via our TCP)
+tests/ip_raw_t.sh
+raw: kernel UDP socket received our datagram PASSED
+raw: bytes on the wire identical to the bytes we built PASSED (45-byte)
+raw: kernel routed it through tap144 to our stack PASSED
+
+```

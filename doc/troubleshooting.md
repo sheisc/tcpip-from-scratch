@@ -33,6 +33,12 @@ Then pick one:
 
    (`webget` and `dnsget` always use `tap144`; only `tcp_ipv4` takes `-d`, `-a` and `-g`.)
 
+## `tap144 is missing: run 'scripts/tap.sh start' first`
+
+A live test (`make check-tap`, `check-cast`, ...) found no `tap144`, usually because the machine
+was rebooted. Run `scripts/tap.sh start` (and `scripts/rarp_lab.sh start` for `make
+check-rarp`), then the test again. Nothing in the code needs fixing.
+
 ## `ioctl(TUNSETIFF, tap144) ...: Operation not permitted`
 
 The device doesn't exist, or belongs to another user. Run `scripts/tap.sh status`; if it is
