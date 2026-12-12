@@ -1,4 +1,4 @@
-# tcpip-from-scratch
+# AT: AI-generated TCP/IP from Scratch
 
 ## Learn from AI. Grow with AI.
 
@@ -22,7 +22,7 @@ It can also:
 
 It includes its own `tcpdump`, built on the same parsers, whose output matches the real one.
 
-An HTTP proxy lets `apt update` and `curl` run over our TCP.
+An HTTP proxy lets `apt update`, `curl` and `chrome` run over our TCP.
 
 > **AI assistance:** this repository was created with the assistance of **Claude Opus 5.5**
 > (Anthropic), which wrote most of the code, tests and documentation under the direction and
