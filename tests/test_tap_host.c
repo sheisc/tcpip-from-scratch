@@ -300,6 +300,146 @@ TEST( delivers_echo_reply_to_caller )
     rig_close( &r );
 }
 
+/* ------------------------------------------------------------------ loopback */
+
+TEST( source_address_for_loopback )
+{
+    rig r;
+    rig_open( &r );
+    CHECK( ip_is_loopback( IP_LOOPBACK ) && ip_is_loopback( 0x7fffffffu ) && !ip_is_loopback( OUR_IP ) );
+    CHECK_EQ( tap_host_source_for( &r.h, IP_LOOPBACK ), IP_LOOPBACK );
+    CHECK_EQ( tap_host_source_for( &r.h, 0x7f050505u ), IP_LOOPBACK ); /* any 127/8: from 127.0.0.1 */
+    CHECK_EQ( tap_host_source_for( &r.h, OUR_IP ), OUR_IP );
+    CHECK_EQ( tap_host_source_for( &r.h, 0x08080808 ), OUR_IP );
+    rig_close( &r );
+}
+
+/* ping 127.0.0.1 (or our own IP): answered inside, the reply comes back out; no frame at all */
+static void check_ping_self( uint32_t dst )
+{
+    rig r;
+    rig_open( &r );
+    ipv4_datagram d, out;
+    ipv4_datagram_init( &d );
+    ipv4_datagram_init( &out );
+
+    CHECK( !tap_host_pending( &r.h ) );
+    icmp_make_echo_request( tap_host_source_for( &r.h, dst ), dst, 0x1234, 1, "self", 4, &d );
+    tap_host_send( &r.h, &d );
+    CHECK( tap_host_pending( &r.h ) );
+    CHECK( !tap_host_receive( &r.h, &out ) ); /* the request: answered here, not returned */
+    CHECK_EQ( r.h.pings_answered, 1 );
+    CHECK( tap_host_pending( &r.h ) ); /* ... and the reply looped back too */
+    CHECK( tap_host_receive( &r.h, &out ) );
+    uint16_t id = 0, seq = 0;
+    CHECK( icmp_parse_echo_reply( &out, &id, &seq, NULL, NULL ) );
+    CHECK_EQ( id, 0x1234 );
+    CHECK_EQ( out.header.src, dst );
+    CHECK_EQ( out.header.dst, tap_host_source_for( &r.h, dst ) );
+    CHECK( !tap_host_pending( &r.h ) );
+    CHECK_EQ( r.h.loopback_sent, 2 );
+
+    ethernet_frame f;
+    ethernet_frame_init( &f );
+    CHECK( !kernel_recv( &r, &f ) ); /* nothing on the link: no ARP, no IP */
+    CHECK_EQ( r.h.frames_out, 0 );
+    ethernet_frame_free( &f );
+    ipv4_datagram_free( &d );
+    ipv4_datagram_free( &out );
+    rig_close( &r );
+}
+
+TEST( ping_localhost_loops_back )
+{
+    check_ping_self( IP_LOOPBACK );
+    check_ping_self( 0x7f050505u ); /* 127.5.5.5 answers too, like Linux */
+}
+
+TEST( ping_own_address_loops_back )
+{
+    check_ping_self( OUR_IP );
+}
+
+TEST( udp_to_ourselves_loops_back )
+{
+    rig r;
+    rig_open( &r );
+    ipv4_datagram d, out;
+    ipv4_datagram_init( &d );
+    ipv4_datagram_init( &out );
+
+    udp_wrap_in_ip( IP_LOOPBACK, 4000, IP_LOOPBACK, 5000, "to lo", 5, &d );
+    tap_host_send( &r.h, &d );
+    udp_wrap_in_ip( OUR_IP, 4000, OUR_IP, 5000, "to me", 5, &d );
+    tap_host_send( &r.h, &d );
+
+    CHECK( tap_host_receive( &r.h, &out ) ); /* in the order sent */
+    CHECK_EQ( out.header.proto, IPV4_PROTO_UDP );
+    CHECK_EQ( out.header.dst, IP_LOOPBACK );
+    CHECK( tap_host_receive( &r.h, &out ) );
+    CHECK_EQ( out.header.dst, OUR_IP );
+    CHECK( !tap_host_pending( &r.h ) );
+
+    ethernet_frame f;
+    ethernet_frame_init( &f );
+    CHECK( !kernel_recv( &r, &f ) );
+    ethernet_frame_free( &f );
+    ipv4_datagram_free( &d );
+    ipv4_datagram_free( &out );
+    rig_close( &r );
+}
+
+TEST( loopback_queue_full_drops )
+{
+    rig r;
+    rig_open( &r );
+    ipv4_datagram d;
+    ipv4_datagram_init( &d );
+    for ( int i = 0; i < TAP_LOOPBACK_QUEUE + 3; ++i ) {
+        udp_wrap_in_ip( IP_LOOPBACK, 4000, IP_LOOPBACK, 5000, "x", 1, &d );
+        tap_host_send( &r.h, &d );
+    }
+    CHECK_EQ( r.h.loopback_len, TAP_LOOPBACK_QUEUE );
+    CHECK_EQ( r.h.loopback_dropped, 3 );
+    ipv4_datagram_free( &d );
+    rig_close( &r ); /* frees the queued datagrams (ASan would report a leak) */
+}
+
+TEST( drops_loopback_martians_from_the_link )
+{
+    rig r;
+    rig_open( &r );
+    ipv4_datagram d, out;
+    ipv4_datagram_init( &d );
+    ipv4_datagram_init( &out );
+
+    /* to 127.0.0.1 but on the wire, to our MAC: Linux drops it, and so do we */
+    udp_wrap_in_ip( GATEWAY, 53, IP_LOOPBACK, 5000, "martian", 7, &d );
+    ethernet_frame f = ip_from_kernel( &r.h.nic.ethernet_address, &d );
+    CHECK( !kernel_send( &r, &f, &out ) );
+    ethernet_frame_free( &f );
+
+    /* from 127.0.0.1, on the wire */
+    udp_wrap_in_ip( IP_LOOPBACK, 53, OUR_IP, 5000, "martian", 7, &d );
+    f = ip_from_kernel( &r.h.nic.ethernet_address, &d );
+    CHECK( !kernel_send( &r, &f, &out ) );
+    ethernet_frame_free( &f );
+
+    /* a ping from 127.0.0.1 on the wire gets no answer */
+    ipv4_datagram ping;
+    ipv4_datagram_init( &ping );
+    icmp_make_echo_request( IP_LOOPBACK, OUR_IP, 1, 1, "x", 1, &ping );
+    f = ip_from_kernel( &r.h.nic.ethernet_address, &ping );
+    CHECK( !kernel_send( &r, &f, &out ) );
+    CHECK_EQ( r.h.pings_answered, 0 );
+    ethernet_frame_free( &f );
+
+    ipv4_datagram_free( &ping );
+    ipv4_datagram_free( &d );
+    ipv4_datagram_free( &out );
+    rig_close( &r );
+}
+
 int main( void )
 {
     RUN( answers_kernel_arp_request );
@@ -307,5 +447,11 @@ int main( void )
     RUN( answers_ping );
     RUN( delivers_tcp_udp_for_us_only );
     RUN( delivers_echo_reply_to_caller );
+    RUN( source_address_for_loopback );
+    RUN( ping_localhost_loops_back );
+    RUN( ping_own_address_loops_back );
+    RUN( udp_to_ourselves_loops_back );
+    RUN( loopback_queue_full_drops );
+    RUN( drops_loopback_martians_from_the_link );
     return test_summary( "test_tap_host" );
 }

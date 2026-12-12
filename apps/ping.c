@@ -87,12 +87,13 @@ int main( int argc, char* argv[] )
     tap_host h;
     tap_host_open( &h, TAP_DFLT_DEVICE, local, TAP_DFLT_PREFIX_LEN, gateway );
     signal( SIGINT, on_sigint );
+    const uint32_t src = tap_host_source_for( &h, dst ); /* 127.0.0.1 for localhost, like Linux */
 
     const uint16_t id = (uint16_t)random_u32();
     printf( "PING %s (%s) from %s: %zu(%zu) bytes of data.\n",
             host,
             dst_str,
-            TAP_DFLT_ADDRESS,
+            ip_to_string( src ),
             size,
             size + ICMP_HEADER_LENGTH + IPV4_HEADER_LENGTH );
     fflush( stdout );
@@ -115,8 +116,8 @@ int main( int argc, char* argv[] )
             for ( size_t k = sizeof now; k < size; ++k ) {
                 data[k] = (uint8_t)k;
             }
-            icmp_make_echo_request( local, dst, id, (uint16_t)sent, data, size, &d );
-            tap_host_send( &h, &d ); /* ARP for the gateway first, if needed */
+            icmp_make_echo_request( src, dst, id, (uint16_t)sent, data, size, &d );
+            tap_host_send( &h, &d ); /* ARP for the gateway first, if needed; or looped back */
             next_send = now + (uint64_t)( interval * 1e6 );
             if ( count > 0 && sent == count ) {
                 stop_at = now + (uint64_t)( timeout * 1e6 );
@@ -128,12 +129,13 @@ int main( int argc, char* argv[] )
         uint64_t wake = MIN( stop_at, ( count < 0 || sent < count ) ? next_send : stop_at );
         int wait_ms = wake > now ? (int)MIN( ( wake - now + 999 ) / 1000, 100 ) : 0;
         struct pollfd pfd = { .fd = h.fd, .events = POLLIN };
-        const int ready = poll( &pfd, 1, wait_ms );
+        const bool looped = tap_host_pending( &h ); /* a datagram to ourselves is waiting */
+        const int ready = poll( &pfd, 1, looped ? 0 : wait_ms );
         if ( ready < 0 && errno != EINTR ) {
             die( "poll" );
         }
         tap_host_tick( &h );
-        if ( ready <= 0 ) {
+        if ( ready <= 0 && !looped ) {
             continue;
         }
 

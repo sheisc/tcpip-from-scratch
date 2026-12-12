@@ -17,6 +17,8 @@
  *   - keeps the list of multicast groups we joined, and speaks IGMPv2 for them
  *   - passes datagrams for us up to the caller: TCP, UDP and ICMP sent to our own IP, and
  *     UDP sent to a broadcast address or to a multicast group we joined
+ *   - loops back datagrams we send to ourselves (127.0.0.0/8 or our own IP), like Linux's
+ *     `lo`: they never reach the link, and come back out of tap_host_receive()
  */
 
 #include "ipv4.h"
@@ -31,6 +33,15 @@
 #define TAP_DFLT_PREFIX_LEN 24
 
 #define TAP_MAX_GROUPS 16
+#define TAP_LOOPBACK_QUEUE 64 /* datagrams sent to ourselves, waiting to be received */
+
+#define IP_LOOPBACK 0x7f000001u /* 127.0.0.1 */
+
+/* 127.0.0.0/8: this host, never on any link (RFC 1122 3.2.1.3). */
+static inline bool ip_is_loopback( uint32_t ip )
+{
+    return ( ip >> 24 ) == 127;
+}
 
 /* How a destination IP address is delivered on the link. */
 typedef enum
@@ -53,6 +64,9 @@ typedef struct
     unsigned group_refs[TAP_MAX_GROUPS];
     size_t n_groups;
     uint64_t igmp_sent;
+    ipv4_datagram loopback[TAP_LOOPBACK_QUEUE]; /* a ring: sent to ourselves, not yet received */
+    size_t loopback_head, loopback_len;
+    uint64_t loopback_sent, loopback_dropped;
 } tap_host;
 
 /* Open TAP device `dev` and return an fd carrying raw Ethernet frames (exits on failure).
@@ -65,13 +79,23 @@ void tap_host_open( tap_host* h, const char* dev, uint32_t ip, uint8_t prefix_le
 void tap_host_init_fd( tap_host* h, int fd, uint32_t ip, uint8_t prefix_len, uint32_t gateway );
 void tap_host_close( tap_host* h );
 
-/* Read ONE frame from the fd (call when it is readable). ARP and ping are handled here.
- * Returns true and fills *out if the frame carried a TCP, UDP or ICMP datagram addressed to us
+/* Process ONE input: a looped-back datagram if one is waiting, otherwise one frame from the fd.
+ * Call it when tap_host_pending() is true or the fd is readable. ARP and ping are handled here.
+ * Returns true and fills *out if it carried a TCP, UDP or ICMP datagram addressed to us
  * (ICMP echo requests are answered here and not returned). */
 bool tap_host_receive( tap_host* h, ipv4_datagram* out );
 
-/* Send a datagram (takes ownership of its payload). Uses ARP if the next hop's MAC is unknown. */
+/* True while looped-back datagrams wait to be received. poll() can't see them (they never
+ * touch the fd), so event loops must not block while this is true. */
+bool tap_host_pending( const tap_host* h );
+
+/* Send a datagram (takes ownership of its payload). Uses ARP if the next hop's MAC is unknown.
+ * A datagram to 127.0.0.0/8 or to our own IP is queued for tap_host_receive() instead. */
 void tap_host_send( tap_host* h, ipv4_datagram* d );
+
+/* The source address to use for dst, as Linux picks it: 127.0.0.1 to reach 127.0.0.0/8
+ * (the loopback interface's address), our own IP for everything else. */
+uint32_t tap_host_source_for( const tap_host* h, uint32_t dst );
 
 /* Let real time pass for the ARP cache and pending ARP requests. */
 void tap_host_tick( tap_host* h );

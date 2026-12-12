@@ -136,6 +136,10 @@ void tap_host_open( tap_host* h, const char* dev, uint32_t ip, uint8_t prefix_le
 
 void tap_host_close( tap_host* h )
 {
+    for ( ; h->loopback_len > 0; --h->loopback_len ) {
+        ipv4_datagram_free( &h->loopback[h->loopback_head] );
+        h->loopback_head = ( h->loopback_head + 1 ) % TAP_LOOPBACK_QUEUE;
+    }
     nic_free( &h->nic );
     close( h->fd );
     h->fd = -1;
@@ -159,8 +163,42 @@ tap_dst_kind tap_host_classify( const tap_host* h, uint32_t dst )
     return ip_is_multicast( dst ) ? TAP_DST_MULTICAST : TAP_DST_UNICAST;
 }
 
+uint32_t tap_host_source_for( const tap_host* h, uint32_t dst )
+{
+    return ip_is_loopback( dst ) ? IP_LOOPBACK : h->ip;
+}
+
+bool tap_host_pending( const tap_host* h )
+{
+    return h->loopback_len > 0;
+}
+
+/* Like Linux's `lo`: a datagram to ourselves goes on a queue, not onto the link. No ARP, no
+ * Ethernet, nothing on tap144 (a capture there won't show it). If the queue is full it is
+ * dropped, as a busy interface drops packets. */
+static void loop_back( tap_host* h, ipv4_datagram* d )
+{
+    if ( h->loopback_len == TAP_LOOPBACK_QUEUE ) {
+        ++h->loopback_dropped;
+        ipv4_datagram_free( d );
+        return;
+    }
+    if ( debug_frames() ) {
+        char src[16]; /* ip_to_string() reuses one buffer */
+        snprintf( src, sizeof src, "%s", ip_to_string( d->header.src ) );
+        fprintf( stderr, "LOOP:    src=%s dst=%s len=%zu\n", src, ip_to_string( d->header.dst ), d->payload.len );
+    }
+    h->loopback[( h->loopback_head + h->loopback_len++ ) % TAP_LOOPBACK_QUEUE] = *d; /* take the payload */
+    ipv4_datagram_init( d );
+    ++h->loopback_sent;
+}
+
 void tap_host_send( tap_host* h, ipv4_datagram* d )
 {
+    if ( ip_is_loopback( d->header.dst ) || d->header.dst == h->ip ) {
+        loop_back( h, d );
+        return;
+    }
     switch ( tap_host_classify( h, d->header.dst ) ) {
         case TAP_DST_BROADCAST: /* everyone on the link: no ARP needed */
             nic_send_datagram_to( &h->nic, d, &ETHERNET_BROADCAST );
@@ -260,8 +298,71 @@ void tap_host_tick( tap_host* h )
     h->last_tick_ms = now;
 }
 
+/*
+ * One IPv4 datagram that arrived for us, from the link or from the loopback queue: answer
+ * IGMP queries and pings here, and hand the first TCP/UDP/ICMP datagram for us to the caller
+ * (*got says whether *out is already taken). Takes ownership of d's payload.
+ */
+static void deliver( tap_host* h, ipv4_datagram* d, bool looped, ipv4_datagram* out, bool* got )
+{
+    const tap_dst_kind kind = tap_host_classify( h, d->header.dst );
+    bool unicast_to_us = kind == TAP_DST_UNICAST && d->header.dst == h->ip;
+    if ( looped ) {
+        unicast_to_us = true; /* only unicast to ourselves is ever looped back */
+    } else if ( ip_is_loopback( d->header.src ) || ip_is_loopback( d->header.dst ) ) {
+        goto done; /* "martian": 127.0.0.0/8 never comes from a link (Linux drops it too) */
+    } else if ( d->header.src == h->ip ) {
+        goto done; /* our own broadcast/multicast reflected back, or someone spoofing us */
+    }
+    if ( !unicast_to_us && kind == TAP_DST_UNICAST ) {
+        goto done; /* someone else's unicast: we are a host, not a router */
+    }
+    if ( kind == TAP_DST_MULTICAST && !tap_host_in_group( h, d->header.dst ) ) {
+        goto done; /* a group we didn't join that happens to share a MAC with one we did */
+    }
+
+    uint8_t igmp_type;
+    uint32_t igmp_group;
+    if ( igmp_parse( d, &igmp_type, &igmp_group ) ) {
+        if ( igmp_type == IGMP_QUERY ) {
+            answer_igmp_query( h, igmp_group );
+        }
+        goto done; /* other hosts' reports and leaves: nothing to do */
+    }
+
+    ipv4_datagram reply;
+    ipv4_datagram_init( &reply );
+    /* Ping replies only for pings to our own address (like Linux's default
+     * icmp_echo_ignore_broadcasts=1: broadcast pings are a classic amplification attack).
+     * A ping to 127.0.0.1 is answered from 127.0.0.1, and its reply loops back too. */
+    if ( unicast_to_us && icmp_make_echo_reply( d, &reply ) ) {
+        ++h->pings_answered;
+        tap_host_send( h, &reply );
+    } else if ( !*got
+                && ( d->header.proto == IPV4_PROTO_UDP
+                     || ( unicast_to_us
+                          && ( d->header.proto == IPV4_PROTO_TCP || d->header.proto == IPV4_PROTO_ICMP ) ) ) ) {
+        ipv4_datagram_free( out );
+        *out = *d; /* hand ownership to the caller */
+        ipv4_datagram_init( d );
+        *got = true;
+    }
+    ipv4_datagram_free( &reply );
+done:
+    ipv4_datagram_free( d );
+}
+
 bool tap_host_receive( tap_host* h, ipv4_datagram* out )
 {
+    bool got = false;
+    if ( h->loopback_len > 0 ) { /* sent to ourselves: no frame, no ARP */
+        ipv4_datagram d = h->loopback[h->loopback_head];
+        h->loopback_head = ( h->loopback_head + 1 ) % TAP_LOOPBACK_QUEUE;
+        --h->loopback_len;
+        deliver( h, &d, true, out, &got );
+        return got;
+    }
+
     uint8_t buf[65536];
     const ssize_t n = read( h->fd, buf, sizeof buf );
     if ( n < 0 ) {
@@ -282,48 +383,10 @@ bool tap_host_receive( tap_host* h, ipv4_datagram* out )
     }
     ethernet_frame_free( &frame );
 
-    bool got = false;
     ipv4_datagram d;
     ipv4_datagram_init( &d );
     while ( nic_pop_received( &h->nic, &d ) ) {
-        const tap_dst_kind kind = tap_host_classify( h, d.header.dst );
-        const bool unicast_to_us = kind == TAP_DST_UNICAST && d.header.dst == h->ip;
-        if ( !unicast_to_us && kind == TAP_DST_UNICAST ) {
-            continue; /* someone else's unicast: we are a host, not a router */
-        }
-        if ( kind == TAP_DST_MULTICAST && !tap_host_in_group( h, d.header.dst ) ) {
-            continue; /* a group we didn't join that happens to share a MAC with one we did */
-        }
-        if ( d.header.src == h->ip ) {
-            continue; /* our own broadcast/multicast reflected back */
-        }
-
-        uint8_t igmp_type;
-        uint32_t igmp_group;
-        if ( igmp_parse( &d, &igmp_type, &igmp_group ) ) {
-            if ( igmp_type == IGMP_QUERY ) {
-                answer_igmp_query( h, igmp_group );
-            }
-            continue; /* other hosts' reports and leaves: nothing to do */
-        }
-
-        ipv4_datagram reply;
-        ipv4_datagram_init( &reply );
-        /* Ping replies only for pings to our own address (like Linux's default
-         * icmp_echo_ignore_broadcasts=1: broadcast pings are a classic amplification attack). */
-        if ( unicast_to_us && icmp_make_echo_reply( &d, &reply ) ) {
-            ++h->pings_answered;
-            tap_host_send( h, &reply );
-        } else if ( !got
-                    && ( d.header.proto == IPV4_PROTO_UDP
-                         || ( unicast_to_us
-                              && ( d.header.proto == IPV4_PROTO_TCP || d.header.proto == IPV4_PROTO_ICMP ) ) ) ) {
-            ipv4_datagram_free( out );
-            *out = d; /* hand ownership to the caller */
-            ipv4_datagram_init( &d );
-            got = true;
-        }
-        ipv4_datagram_free( &reply );
+        deliver( h, &d, false, out, &got );
     }
     ipv4_datagram_free( &d );
     return got;

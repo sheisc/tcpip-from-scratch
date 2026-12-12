@@ -13,6 +13,7 @@
 
 #include "ipv4.h"
 #include "tcp_message.h"
+#include "tcp_segment.h"
 
 /* Which connection this is (the "four-tuple"), in host byte order. */
 typedef struct
@@ -32,6 +33,10 @@ void tcp_wrap_in_ip( const tcp_ip_config* cfg, const tcp_message* msg, ipv4_data
  * msg must be initialized. */
 bool tcp_unwrap_from_ip( tcp_ip_config* cfg, const ipv4_datagram* d, tcp_message* msg );
 
+/* The reply to a segment (seg, carried in d) that belongs to no connection: an RST from the
+ * address and port it was sent to (RFC 9293, "reset generation"). out must be initialized. */
+void tcp_make_reset( const ipv4_datagram* d, const tcp_segment* seg, ipv4_datagram* out );
+
 typedef struct tcp_adapter tcp_adapter;
 struct tcp_adapter
 {
@@ -40,6 +45,8 @@ struct tcp_adapter
     bool ( *read )( tcp_adapter* a, tcp_message* msg );
     void ( *write )( tcp_adapter* a, const tcp_message* msg );
     void ( *tick )( tcp_adapter* a, uint64_t ms ); /* may be NULL */
+    /* May be NULL. True if read() has input that poll() on fd can't see (looped-back datagrams). */
+    bool ( *pending )( const tcp_adapter* a );
     void ( *destroy )( tcp_adapter* a );
     tcp_ip_config cfg;
 };

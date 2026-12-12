@@ -25,7 +25,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | `tcp_peer.c/.h` | One TCP endpoint = sender + receiver: splits incoming segments between them, decides when to send an ACK, decides when the connection is over; negotiates MSS and window scaling in the SYNs, and scales windows |
 | `tcp_segment.c/.h` | TCP header wire format: ports, flags, window, checksum, and the MSS and window-scale options in SYNs; converts between bytes and a `tcp_message` |
 | `tcp_over_ip.c` | `tcp_wrap_in_ip()` / `tcp_unwrap_from_ip()`: TCP message ↔ IPv4 datagram, filtering by address and port, and how a listening server locks onto its first SYN |
-| `tcp_adapter.h` | The adapter interface (fd + read/write/tick) and the four-tuple config, so the TCP socket doesn't care how packets travel |
+| `tcp_adapter.h` | The adapter interface (fd + read/write/tick/pending) and the four-tuple config, plus `tcp_make_reset()`, so the TCP socket doesn't care how packets travel |
 | `tcp_mux.c/.h` | Many TCP connections over one `tap_host`: routes each segment by its four-tuple, listening ports that keep accepting, connect from a free port, non-blocking read/write, `mux_pump` (connection to connection without a buffer), window updates, RST for unknown connections, abort after 8 retransmissions |
 | `tcp_socket.c/.h` | Single-threaded TCP socket API (connect, listen, read, write, close) and the `poll()` event loop that drives TCP; optional loss simulation |
 
@@ -47,8 +47,8 @@ Listed bottom-up within each group, which is also a good reading order.
 | `ethernet.c/.h` | Ethernet addresses and frames, ARP messages (parse/serialize), random MAC addresses, a one-line frame summary for debug output |
 | `rarp.c/.h` | RARP (RFC 903, EtherType 0x8035): build a request, answer one from a MAC -> IP table, parse a reply; parse `aa:bb:..` MAC strings |
 | `network_interface.c/.h` | IP ↔ Ethernet: ARP cache (30 s), ARP requests (once per 5 s), queuing datagrams until the reply arrives, answering ARP for our own IP; a receive filter (our MAC, broadcast, joined multicast MACs) and sending to a fixed MAC without ARP |
-| `tap_host.c/.h` | Our host's connection to a TAP device: `tap_open()` attaches (`IFF_TAP`) and waits until the link is ready; classifies destinations (unicast / broadcast / multicast) and chooses the next hop or fixed MAC, keeps joined multicast groups and speaks IGMPv2, answers ARP and (unicast) ping, passes datagrams for us up. `TAP_DEBUG=1` prints every frame |
-| `tap_adapter.c` | The TCP adapter over a `tap_host` |
+| `tap_host.c/.h` | Our host's connection to a TAP device: `tap_open()` attaches (`IFF_TAP`) and waits until the link is ready; classifies destinations (unicast / broadcast / multicast) and chooses the next hop or fixed MAC, keeps joined multicast groups and speaks IGMPv2, answers ARP and (unicast) ping, passes datagrams for us up, loops back datagrams to 127.0.0.0/8 or our own IP (like `lo`). `TAP_DEBUG=1` prints every frame |
+| `tap_adapter.c` | The TCP adapter over a `tap_host`; answers an RST to looped-back segments no connection takes (a closed port on 127.0.0.1) |
 | `router.c/.h` | Routing table, longest-prefix match, TTL decrement and checksum update, forwarding between interfaces; never forwards limited broadcast or multicast |
 | `eth_udp_adapter.c` | TCP adapter for the virtual Internet: Ethernet frames from a NetworkInterface, each sent inside a kernel UDP datagram |
 | `address.c/.h` | Hostname/port lookup with `getaddrinfo()`; parses `"ip:port"` strings |
@@ -94,14 +94,14 @@ Listed bottom-up within each group, which is also a good reading order.
 | `test_icmp.c` | ICMP echo request format, request -> reply -> parse round trip, rejection of corrupted, wrong-type and short messages |
 | `test_cast.c` | Broadcast, multicast and IGMP in `tap_host` against a fake TAP: MAC mapping, classification, sending without ARP, receive filters, IGMP join/leave/query, no broadcast ping replies |
 | `test_tcp_options.c` | MSS and window-scale options: the bytes on the wire, parsing Linux's SYN options, negotiation between two peers (both, one refusing, passive side not offered), the 536 default, the shift for each buffer size |
-| `test_tcp_mux.c` | Two of our stacks back to back over a socketpair: concurrent connections, RST for a closed port, giving up after retransmissions, a 300 KB relay through `mux_pump`, abort |
+| `test_tcp_mux.c` | Two of our stacks back to back over a socketpair: concurrent connections, RST for a closed port, giving up after retransmissions, a 300 KB relay through `mux_pump`, abort, a connection over 127.0.0.1 and a refused one |
 | `test_tcpdump.c` | tcpdump's output for frames like our stack's (expected lines taken from the system tcpdump), hex dumps, filters and syntax errors, pcap round trips and other byte orders |
 | `test_rarp.c` | RARP request byte format, server answers known MACs only, client ignores other replies, MAC string parsing |
 | `test_network.c` | NetworkInterface ARP behaviour (requests, cache, expiry, learning, MAC filtering) and Router longest-prefix match and TTL |
-| `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller |
+| `test_tap_host.c` | `tap_host` against a fake TAP (a socketpair): answering ARP, next hop, ping, delivery filtering, echo replies reaching the caller, loopback (127.0.0.0/8 and our own IP) |
 | `test_congestion.c` | Congestion control: initial window, slow start, congestion avoidance, fast retransmit and recovery, which ACKs count as duplicates, timeouts, zero-window probes, and a bottleneck link with congestion control on and off |
 | `test_tcp_end_to_end.c` | Two TCP peers exchanging 1 MB each way over a simulated lossy, reordering link |
-| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP ↔ our TCP in both directions (with `tcp_native`) |
+| `tap_t.sh` | Script for `make check-tap`: webget, dnsget, our ping to the Internet, the kernel pinging us, the kernel's ARP table, kernel TCP ↔ our TCP in both directions (with `tcp_native`), loopback |
 | `cast_t.sh` | Script for `make check-cast`: broadcast and multicast between our stack and the kernel in both directions, filtering, broadcast ping |
 | `proxy_t.sh` | Script for `make check-proxy`: curl over HTTP and HTTPS, a 1.8 MB download compared with a direct one, parallel requests, error responses, `apt-get update` |
 | `ip_raw_t.sh` | Script for `make check-raw`: a kernel UDP socket receives `ip_raw`'s datagram, the bytes on the wire match the bytes built, and it reaches our stack through tap144 |

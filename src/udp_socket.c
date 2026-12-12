@@ -32,7 +32,7 @@ void udp_socket_sendto( udp_socket* s, uint32_t dst_ip, uint16_t dst_port, const
      * ARP reply arrives -- which happens while we are in recvfrom(). */
     ipv4_datagram d;
     ipv4_datagram_init( &d );
-    udp_wrap_in_ip( s->host.ip, s->local_port, dst_ip, dst_port, data, len, &d );
+    udp_wrap_in_ip( tap_host_source_for( &s->host, dst_ip ), s->local_port, dst_ip, dst_port, data, len, &d );
     if ( ip_is_multicast( dst_ip ) ) {
         d.header.ttl = 1; /* like Linux's default IP_MULTICAST_TTL: stay on the local link */
         ipv4_compute_checksum( &d.header );
@@ -73,11 +73,13 @@ ssize_t udp_socket_recvfrom( udp_socket* s,
             break;
         }
         struct pollfd pfd = { .fd = s->host.fd, .events = POLLIN };
-        const int ready = poll( &pfd, 1, (int)MIN( deadline - now, 100 ) ); /* wake up to tick ARP timers */
+        const bool looped = tap_host_pending( &s->host ); /* sent to ourselves: don't block */
+        const int ready
+          = poll( &pfd, 1, looped ? 0 : (int)MIN( deadline - now, 100 ) ); /* wake up to tick ARP timers */
         if ( ready < 0 && errno != EINTR ) {
             die( "poll" );
         }
-        if ( ready <= 0 ) {
+        if ( ready <= 0 && !looped ) {
             continue;
         }
 

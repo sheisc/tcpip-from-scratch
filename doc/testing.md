@@ -87,11 +87,11 @@ is marked `FAILED` (the other checks still run):
 | `test_cast` | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` |
 | `test_congestion` | `initial_window_is_ten_segments`, `window_is_min_of_receiver_and_congestion`, `slow_start_grows_one_segment_per_ack`, `congestion_avoidance_grows_slowly`, `fast_retransmit_and_recovery`, `only_pure_acks_count_as_duplicates`, `timeout_restarts_from_one_segment`, `zero_window_probe_is_not_congestion`, `bottleneck_congestion_control_cuts_drops` |
 | `test_tcp_options` | `syn_options_on_the_wire`, `parses_linux_style_syn_options`, `handshake_negotiates_mss_and_window_scaling`, `no_scaling_when_the_peer_refuses`, `passive_side_answers_only_if_offered`, `mss_defaults_to_536_without_the_option`, `window_scale_fits_the_buffer` |
-| `test_tcp_mux` | `three_concurrent_connections`, `reset_for_closed_port`, `gives_up_after_retransmissions`, `pump_relays_data_and_fin`, `abort_sends_rst` |
+| `test_tcp_mux` | `three_concurrent_connections`, `reset_for_closed_port`, `gives_up_after_retransmissions`, `pump_relays_data_and_fin`, `abort_sends_rst`, `connection_over_loopback`, `loopback_closed_port_refused` |
 | `test_tcpdump` | `prints_arp_and_rarp`, `prints_icmp_udp_igmp`, `prints_dns`, `prints_tcp_with_relative_sequence_numbers`, `prints_unknown_ethertype_as_hex`, `hex_dump_format`, `filter_primitives_and_logic`, `filter_syntax_errors`, `pcap_roundtrip_and_byte_orders` |
 | `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
 | `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` |
-| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller` |
+| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller`, `source_address_for_loopback`, `ping_localhost_loops_back`, `ping_own_address_loops_back`, `udp_to_ourselves_loops_back`, `loopback_queue_full_drops`, `drops_loopback_martians_from_the_link` |
 | `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
 
 Only failing checks are printed; there is no mode that lists every passing `CHECK`.
@@ -118,6 +118,7 @@ which checks, in order:
 | `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
 | the kernel's TCP client (`tcp_native`) talks to our server (`tcp_ipv4 -l`) | Linux's TCP and ours interoperate, data both ways, clean close |
 | our TCP client (`tcp_ipv4`) talks to the kernel's server (`tcp_native -l`) | ... and the other way round |
+| our `ping localhost` and `ping 169.254.244.9` get 3/3 replies; `tcp_ipv4 127.0.0.1 80` is refused within 2 s; the system tcpdump sees nothing on tap144 meanwhile | loopback, like Linux's `lo` (see [Loopback](architecture.md#loopback-packets-to-ourselves)) |
 
 Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong.
 
@@ -229,9 +230,9 @@ test_icmp: all 26 checks passed
 test_network: all 48 checks passed
 test_rarp: all 37 checks passed
 test_reassembler: all 27 checks passed
-test_tap_host: all 54 checks passed
+test_tap_host: all 117 checks passed
 test_tcp_end_to_end: all 28 checks passed
-test_tcp_mux: all 35 checks passed
+test_tcp_mux: all 51 checks passed
 test_tcp_options: all 42 checks passed
 test_tcp_receiver: all 19 checks passed
 test_tcp_sender: all 43 checks passed
@@ -249,6 +250,7 @@ tap: kernel ping PASSED (3 received)
 tap: ARP PASSED (kernel learned 169.254.244.9 is at 5e:b0:dc:a8:fa:3b)
 tap: kernel TCP client <-> our TCP server PASSED
 tap: our TCP client <-> kernel TCP server PASSED
+tap: loopback PASSED (ping localhost and 169.254.244.9 3/3, closed 127.0.0.1:80 refused in 5 ms, nothing on tap144)
 tests/cast_t.sh
 cast: our broadcast to 255.255.255.255 -> kernel PASSED
 cast: our broadcast to 169.254.244.255 -> kernel PASSED

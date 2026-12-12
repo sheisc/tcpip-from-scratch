@@ -8,6 +8,8 @@
 #   5. ARP:    the kernel's neighbor table learned our MAC address
 #   6. TCP:    the kernel's TCP (tcp_native) connects to our TCP server; data both ways
 #   7. TCP:    our TCP client connects to the kernel's TCP server (tcp_native -l); data both ways
+#   8. loopback: our ping to localhost and to our own IP is answered inside our stack, and a TCP
+#      connect to a closed port on 127.0.0.1 is refused at once; none of it reaches tap144
 set -e
 cd "$(dirname "$0")/.."
 B=./build
@@ -67,3 +69,21 @@ wait $kserver || true
 grep -qx "hello from our stack" "$T/kserver.out" || fail "kernel server got: '$(cat "$T/kserver.out")'"
 grep -q "finished cleanly" "$T/client.err" || fail "our client did not close cleanly"
 echo "tap: our TCP client <-> kernel TCP server PASSED"
+
+# 8. loopback, like Linux's lo: nothing goes onto tap144 (the system tcpdump watches it)
+sudo -n true 2>/dev/null || sudo true
+sudo timeout 6 tcpdump -lni tap144 -c 100 'ip or arp' 2>/dev/null | cat > "$T/lo.cap" &
+sleep 1.5
+out=$(timeout 10 $B/ping -c 3 -i 0.2 localhost 2>/dev/null) || fail "ping localhost: $out"
+grep -q "PING localhost (127.0.0.1) from 127.0.0.1" <<<"$out" || fail "ping localhost header: $out"
+[ "$(grep -c 'bytes from 127.0.0.1: icmp_seq=' <<<"$out")" = 3 ] || fail "ping localhost: $out"
+out=$(timeout 10 $B/ping -c 3 -i 0.2 $OUR_IP 2>/dev/null) || fail "ping $OUR_IP: $out"
+[ "$(grep -c "bytes from $OUR_IP: icmp_seq=" <<<"$out")" = 3 ] || fail "ping $OUR_IP: $out"
+start=$(date +%s%N)
+timeout 10 $B/tcp_ipv4 127.0.0.1 80 </dev/null 2> "$T/lo.err" && fail "TCP to closed 127.0.0.1:80 succeeded"
+ms=$(( ($(date +%s%N) - start) / 1000000 ))
+grep -q "error connecting to 127.0.0.1:80" "$T/lo.err" || fail "TCP to 127.0.0.1:80: $(cat "$T/lo.err")"
+[ "$ms" -lt 2000 ] || fail "TCP to closed 127.0.0.1:80 took $ms ms to be refused"
+wait # for tcpdump's timeout
+! grep -q . "$T/lo.cap" || fail "loopback traffic reached tap144: $(cat "$T/lo.cap")"
+echo "tap: loopback PASSED (ping localhost and $OUR_IP 3/3, closed 127.0.0.1:80 refused in $ms ms, nothing on tap144)"

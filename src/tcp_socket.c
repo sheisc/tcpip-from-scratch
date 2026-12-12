@@ -57,7 +57,8 @@ bool tcp_socket_step( tcp_socket* s, int extra_fd )
     struct pollfd fds[2] = { { .fd = s->adapter->fd, .events = POLLIN }, { .fd = extra_fd, .events = POLLIN } };
     const int nfds = extra_fd >= 0 ? 2 : 1;
 
-    if ( poll( fds, (nfds_t)nfds, TCP_TICK_MS ) < 0 ) {
+    const bool looped = s->adapter->pending && s->adapter->pending( s->adapter ); /* don't block */
+    if ( poll( fds, (nfds_t)nfds, looped ? 0 : TCP_TICK_MS ) < 0 ) {
         if ( errno == EINTR ) {
             return false;
         }
@@ -65,7 +66,7 @@ bool tcp_socket_step( tcp_socket* s, int extra_fd )
     }
 
     /* 1. a packet arrived: hand it to the TCPPeer (which may reply) */
-    if ( fds[0].revents & POLLIN ) {
+    if ( looped || ( fds[0].revents & POLLIN ) ) {
         if ( s->adapter->read( s->adapter, &s->rx ) && !coin( s->loss_down ) ) {
             tcp_peer_receive( &s->peer, &s->rx, tx( s ) );
         }

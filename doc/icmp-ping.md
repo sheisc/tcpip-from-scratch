@@ -16,6 +16,10 @@ unchanged.
 first 8 data bytes are the send time, and `tap_host_send` sends it (ARP for the gateway first,
 if needed).
 
+A ping to `localhost` (any 127.0.0.0/8) or to our own IP never leaves the program: it is
+looped back inside `tap_host`, answered there, and its reply looped back too, as Linux does
+over `lo` (see [Loopback](architecture.md#loopback-packets-to-ourselves)).
+
 Replies come back through `tap_host_receive`; `icmp_parse_echo_reply` checks the checksum, the
 identifier (random per run, so other pings are ignored) and the source address, and the RTT is
 "now minus the time in the echoed data".
@@ -41,6 +45,9 @@ ICMP echo is tested in both directions: our stack *answering* pings, and our sta
 |---|---|
 | `answers_ping` | An echo request to 169.254.244.9 is answered inside `tap_host` (same sequence and data, valid checksum, sent to the asker's MAC); a corrupted one is ignored |
 | `delivers_echo_reply_to_caller` | An echo *reply* (the answer to our own ping) is handed up to the caller, e.g. the `ping` app; an echo *request* is answered and not handed up |
+| `ping_localhost_loops_back` | A ping to 127.0.0.1 or 127.5.5.5 (from 127.0.0.1) is answered inside, the reply comes back to the caller, and no frame reaches the link |
+| `ping_own_address_loops_back` | The same for a ping to our own 169.254.244.9 |
+| `drops_loopback_martians_from_the_link` | A ping *from* 127.0.0.1 arriving on the link gets no answer |
 
 **The real kernel and the Internet** -- `make check-tap`
 
@@ -48,6 +55,7 @@ ICMP echo is tested in both directions: our stack *answering* pings, and our sta
 |---|---|
 | `tap: our ping PASSED` | `build/ping -c 3 8.8.8.8` gets at least 2 of 3 replies (one real loss is tolerated): our requests travel tap144 -> NAT -> Internet and the replies come back |
 | `tap: kernel ping PASSED` | The kernel's `ping 169.254.244.9` gets 3 replies from our ICMP code |
+| `tap: loopback PASSED` | `build/ping localhost` and `build/ping 169.254.244.9` get 3/3 replies, and the system tcpdump sees nothing on tap144 |
 
 Run them:
 
@@ -60,4 +68,6 @@ Try it yourself:
     build/ping -c 3 www.google.com                 # our stack pings Google
     TAP_DEBUG=1 build/ping -c 1 www.google.com     # ARP for the gateway, then the echo frames
     build/ping -c 2 -W 1 192.0.2.1                 # nobody answers: 100% loss, exit status 1
+    build/ping -c 3 localhost                      # looped back: from 127.0.0.1, ttl 64, ~0.01 ms
+    TAP_DEBUG=1 build/ping -c 1 localhost          # LOOP: lines, and no TAP frames at all
     ping 169.254.244.9                             # the kernel pings us (while any app runs)

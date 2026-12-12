@@ -40,22 +40,11 @@ static void send_empty( mux_conn* c )
 /* Reply to a segment that belongs to no connection (RFC 9293, "reset generation"). */
 static void send_reset( tcp_mux* m, const ipv4_datagram* d, const tcp_segment* seg )
 {
-    const tcp_ip_config cfg = { d->header.dst, seg->dst_port, d->header.src, seg->src_port, false };
-    tcp_message r;
-    tcp_message_init( &r );
-    r.sender.RST = true;
-    if ( seg->message.receiver.has_ackno ) {
-        r.sender.seqno = seg->message.receiver.ackno; /* <SEQ=SEG.ACK><CTL=RST> */
-    } else {
-        r.receiver.has_ackno = true; /* <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK> */
-        r.receiver.ackno = seg->message.sender.seqno + (uint32_t)tcp_sequence_length( &seg->message.sender );
-    }
     ipv4_datagram out;
     ipv4_datagram_init( &out );
-    tcp_wrap_in_ip( &cfg, &r, &out );
+    tcp_make_reset( d, seg, &out );
     tap_host_send( &m->host, &out );
     ipv4_datagram_free( &out );
-    tcp_message_free( &r );
     ++m->resets_sent;
 }
 
@@ -157,10 +146,11 @@ mux_conn* mux_accept( tcp_mux* m )
 mux_conn* mux_connect( tcp_mux* m, uint32_t ip, uint16_t port )
 {
     uint16_t local;
-    do { /* an ephemeral port nobody here uses */
+    const uint32_t src = tap_host_source_for( &m->host, ip ); /* 127.0.0.1 to reach localhost */
+    do {                                                      /* an ephemeral port nobody here uses */
         local = (uint16_t)( 32768 + random_u32() % 28232 );
-    } while ( is_listening( m, local ) || conn_find( m, m->host.ip, local, ip, port ) );
-    const tcp_ip_config cfg = { m->host.ip, local, ip, port, false };
+    } while ( is_listening( m, local ) || conn_find( m, src, local, ip, port ) );
+    const tcp_ip_config cfg = { src, local, ip, port, false };
     mux_conn* c = conn_new( m, &cfg );
     c->accepted = true;
     tcp_peer_push( &c->peer, tx( c ) ); /* SYN */
@@ -200,7 +190,7 @@ static void handle_tcp( tcp_mux* m, const ipv4_datagram* d )
 void mux_step( tcp_mux* m, int timeout_ms )
 {
     struct pollfd pfd = { .fd = m->host.fd, .events = POLLIN };
-    int ready = poll( &pfd, 1, timeout_ms );
+    int ready = poll( &pfd, 1, tap_host_pending( &m->host ) ? 0 : timeout_ms );
     if ( ready < 0 && errno != EINTR ) {
         die( "poll" );
     }
@@ -208,7 +198,7 @@ void mux_step( tcp_mux* m, int timeout_ms )
     /* drain every frame that is already waiting (up to a limit, so timers still run) */
     ipv4_datagram d;
     ipv4_datagram_init( &d );
-    for ( int n = 0; ready > 0 && n < 512; ++n ) {
+    for ( int n = 0; ( ready > 0 || tap_host_pending( &m->host ) ) && n < 512; ++n ) {
         if ( tap_host_receive( &m->host, &d ) && d.header.proto == IPV4_PROTO_TCP ) {
             handle_tcp( m, &d );
         }

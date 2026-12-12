@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -213,6 +214,59 @@ TEST( abort_sends_rst )
     mux_close( &b );
 }
 
+/* One stack talking to itself over 127.0.0.1: the whole TCP handshake, data and close run
+ * through the loopback queue, and nothing reaches the fd. */
+TEST( connection_over_loopback )
+{
+    tcp_mux a, b; /* b is only the other end of the cable: it must see nothing */
+    pair( &a, &b, 100 );
+    CHECK( mux_listen( &a, 8080 ) );
+    mux_conn* cli = mux_connect( &a, IP_LOOPBACK, 8080 );
+    CHECK_EQ( cli->cfg.src_ip, IP_LOOPBACK );
+    mux_conn* srv = NULL;
+    RUN_UNTIL(
+      &a, &b, mux_connected( cli ) && ( srv || ( srv = mux_accept( &a ) ) ) && mux_connected( srv ), 2000 );
+    CHECK( srv && mux_connected( cli ) && mux_connected( srv ) );
+    CHECK_EQ( srv->cfg.dst_ip, IP_LOOPBACK );
+
+    CHECK_EQ( mux_write( cli, "ping", 4 ), 4 );
+    mux_shutdown_write( cli );
+    RUN_UNTIL( &a, &b, mux_eof( srv ) || mux_readable( srv ) == 4, 2000 );
+    char buf[16];
+    CHECK_EQ( read_str( srv, buf, sizeof buf ), 4 );
+    CHECK( !strcmp( buf, "ping" ) );
+    CHECK_EQ( mux_write( srv, "pong", 4 ), 4 );
+    mux_shutdown_write( srv );
+    RUN_UNTIL( &a, &b, mux_eof( cli ) || mux_readable( cli ) == 4, 2000 );
+    CHECK_EQ( read_str( cli, buf, sizeof buf ), 4 );
+    CHECK( !strcmp( buf, "pong" ) );
+
+    mux_release( cli );
+    mux_release( srv );
+    RUN_UNTIL( &a, &b, a.n_conns == 0, 3000 );
+    CHECK_EQ( a.n_conns, 0 );
+    CHECK_EQ( a.host.frames_out, 0 ); /* no ARP, no IP on the "wire" */
+    CHECK_EQ( b.host.frames_in, 0 );
+    mux_close( &a );
+    mux_close( &b );
+}
+
+/* Connecting to a closed port on 127.0.0.1 is refused at once (RST), as on Linux. */
+TEST( loopback_closed_port_refused )
+{
+    tcp_mux a, b;
+    pair( &a, &b, 100 );
+    mux_conn* c = mux_connect( &a, IP_LOOPBACK, 9 );
+    RUN_UNTIL( &a, &b, mux_failed( c ), 2000 );
+    CHECK( mux_failed( c ) && !mux_connected( c ) );
+    CHECK_EQ( a.resets_sent, 1 );
+    mux_release( c );
+    RUN_UNTIL( &a, &b, a.n_conns == 0, 1000 );
+    CHECK_EQ( a.host.frames_out, 0 );
+    mux_close( &a );
+    mux_close( &b );
+}
+
 int main( void )
 {
     RUN( three_concurrent_connections );
@@ -220,5 +274,7 @@ int main( void )
     RUN( gives_up_after_retransmissions );
     RUN( pump_relays_data_and_fin );
     RUN( abort_sends_rst );
+    RUN( connection_over_loopback );
+    RUN( loopback_closed_port_refused );
     return test_summary( "test_tcp_mux" );
 }

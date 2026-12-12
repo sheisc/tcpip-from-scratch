@@ -13,7 +13,8 @@ This page explains the core of the stack: the parts every program and protocol h
 * [The TAP device in code](#the-tap-device-in-code) --
   how a program attaches to `tap144` and reads and writes Ethernet frames
 * [`tap_host`: the host layer](#tap_host-what-the-hosts-ip-layer-does) --
-  choosing where each packet goes, answering ARP and ping, handing TCP and UDP up
+  choosing where each packet goes, answering ARP and ping, handing TCP and UDP up, and
+  looping back packets to ourselves (`localhost`)
 * [TCP](#tcp) -- sending, receiving, retransmission, flow control, congestion control, closing
 * [UDP](#udp) -- the connectionless socket, and why applications must retry themselves
 * [TCP vs UDP in this code](#tcp-vs-udp-in-this-code) -- the two side by side
@@ -242,7 +243,8 @@ Then `nic_send_datagram()`: if the next hop's MAC is in the ARP cache the frame 
 once; otherwise the datagram is queued, one broadcast ARP request is sent, and the datagram
 leaves as soon as the reply arrives.
 
-**Receiving** (`tap_host_receive`, once per readable frame):
+**Receiving** (`tap_host_receive`, once per readable frame, or per looped-back datagram; see
+[Loopback](#loopback-packets-to-ourselves)):
 
     read() one frame
     nic_recv_frame:  dst MAC is ours or broadcast?            no -> drop
@@ -250,6 +252,7 @@ leaves as soon as the reply arrives.
                            reply if it asks for our IP
                      IPv4? parse (header checksum) and queue
     for each queued datagram:
+                     to or from 127.0.0.0/8?                  -> drop (loopback never comes from a link)
                      not for our IP?                          -> drop (we are not a router)
                      ICMP echo request?                       -> send echo reply (ping)
                      TCP or UDP?                              -> return it to the caller
@@ -257,6 +260,37 @@ leaves as soon as the reply arrives.
 
 ARP and ping are answered inside this function, so they work whenever an app is running
 its event loop (TCP), waiting in `recvfrom` (UDP) or waiting for echo replies (`ping`).
+
+### Loopback: packets to ourselves
+
+On Linux, `ping localhost` never touches a network card: the kernel sends it over `lo`, its
+loopback interface, and answers it itself. Our stack does the same.
+
+`tap_host_send` checks the destination first. A datagram to **127.0.0.0/8** or to **our own
+IP** (169.254.244.9) goes onto a small queue (64 datagrams) instead of the link: no ARP, no
+Ethernet frame, nothing on `tap144`. `tap_host_receive` takes from that queue before reading
+the TAP fd, and handles a looped datagram like one from the wire: a ping is answered (and the
+reply loops back too), TCP and UDP go up to the caller.
+
+What follows Linux:
+
+| Behaviour | Linux | Our stack |
+|---|---|---|
+| `ping localhost`, `ping 127.5.5.5` | answered, source 127.0.0.1 | the same (`tap_host_source_for()` picks 127.0.0.1 for any 127/8 destination) |
+| `ping` our own IP | answered locally, nothing on the wire | the same |
+| TCP connect to a closed port on 127.0.0.1 | refused at once (RST) | the same: `tcp_mux` and `tap_adapter` both send an RST |
+| A packet *from the link* to or from 127/8 | dropped ("martian") | dropped |
+| Queue full | dropped | dropped (counted in `loopback_dropped`) |
+
+One difference comes from the design, not the code. On Linux, every program shares one
+`localhost`. Here **each program is its own host**, so `127.0.0.1` reaches only the program
+itself: a `tcp_ipv4 -l` server in one terminal can't be reached from a client in another.
+Loopback TCP works inside one `tcp_mux` program (a server and a client on 127.0.0.1); a
+one-connection `tcp_ipv4` to 127.0.0.1 is simply refused.
+
+Because looped datagrams never touch the fd, `poll()` can't see them. So every event loop
+(`ping`, `udp_socket`, `tcp_socket`, `tcp_mux`) asks `tap_host_pending()` first and doesn't
+block while the queue has work. With `TAP_DEBUG=1`, each one prints a `LOOP:` line.
 
 **Opening the device** (`tap_open`) also waits, up to 2 s, until the kernel reports the link up
 (and, for a bridge port, forwarding).

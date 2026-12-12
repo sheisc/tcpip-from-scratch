@@ -23,6 +23,22 @@ void tcp_wrap_in_ip( const tcp_ip_config* cfg, const tcp_message* msg, ipv4_data
     tcp_segment_serialize( &seg, &d->payload );
 }
 
+void tcp_make_reset( const ipv4_datagram* d, const tcp_segment* seg, ipv4_datagram* out )
+{
+    const tcp_ip_config cfg = { d->header.dst, seg->dst_port, d->header.src, seg->src_port, false };
+    tcp_message r;
+    tcp_message_init( &r );
+    r.sender.RST = true;
+    if ( seg->message.receiver.has_ackno ) {
+        r.sender.seqno = seg->message.receiver.ackno; /* <SEQ=SEG.ACK><CTL=RST> */
+    } else {
+        r.receiver.has_ackno = true; /* <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK> */
+        r.receiver.ackno = seg->message.sender.seqno + (uint32_t)tcp_sequence_length( &seg->message.sender );
+    }
+    tcp_wrap_in_ip( &cfg, &r, out );
+    tcp_message_free( &r );
+}
+
 bool tcp_unwrap_from_ip( tcp_ip_config* cfg, const ipv4_datagram* d, tcp_message* msg )
 {
     /* is the datagram for us, and from our peer? (a listener accepts any address) */
