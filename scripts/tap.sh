@@ -62,6 +62,12 @@ start_tap () {
 
 stop_tap () {
     local N="$1" DEV="tap$1"
+    # refuse while a program has the device open (it has carrier then): removing it would fail
+    # halfway, after the NAT rules were already gone
+    if ip link show "$DEV" &>/dev/null && ! ip link show "$DEV" | grep -q NO-CARRIER; then
+        echo "$DEV: in use by a program -- stop it first (see doc/troubleshooting.md to find which)" >&2
+        exit 1
+    fi
     del_rule PREROUTING "$(prerouting_rule "$N")"
     del_rule POSTROUTING "$(postrouting_rule "$N")"
     if ip link show "$DEV" &>/dev/null; then

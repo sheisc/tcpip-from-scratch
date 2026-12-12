@@ -28,6 +28,12 @@ start () {
 }
 
 stop () {
+    for p in $PORTS; do   # refuse while rarpd or rarp_client still has a port open
+        if ip link show "$p" &>/dev/null && ! ip link show "$p" | grep -q NO-CARRIER; then
+            echo "$p: in use by a program -- stop it first" >&2
+            exit 1
+        fi
+    done
     for p in $PORTS; do
         ip link show "$p" &>/dev/null && ip tuntap del mode tap name "$p"
     done

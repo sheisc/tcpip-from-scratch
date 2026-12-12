@@ -6,6 +6,9 @@ Common errors and what to do about them. [Back to README](../README.md)
 
 Another program already has `tap144` open.
 
+The same cause is behind `scripts/tap.sh stop` saying `tap144: in use by a program -- stop it
+first`: it refuses to remove the device while a program has it open.
+
 A TAP device accepts **one program at a time**: each program *is* the host 169.254.244.9 with
 its own MAC address, so two can't share it.
 

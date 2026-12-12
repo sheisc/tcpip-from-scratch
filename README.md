@@ -105,6 +105,27 @@ Then:
     sudo build/tcpdump -i tap144 -n            # watch it all (our own tcpdump)
     build/httpproxy &                          # then: sudo apt -o Acquire::http::Proxy=http://169.254.244.9:3128/ update
 
+
+### Removing tap144
+
+When you're done, remove the device and its NAT rules:
+
+    scripts/tap.sh stop               # asks for sudo; safe to run more than once
+    scripts/tap.sh status             # "tap144: not present"
+    scripts/rarp_lab.sh stop          # the RARP lab's bridge and ports, if you created them
+
+Stop the programs using it first (`webget`, `tcp_ipv4`, `httpproxy`, ...). While one still has
+the device open, `stop` refuses and changes nothing:
+
+    tap144: in use by a program -- stop it first (see doc/troubleshooting.md to find which)
+
+`stop` removes exactly what `start` added: the `tap144` device and its two NAT rules. It leaves
+IP forwarding (`/proc/sys/net/ipv4/ip_forward`) switched on, because other software on the
+machine may rely on it; turn it off yourself with `sudo sysctl net.ipv4.ip_forward=0` if you
+know nothing else needs it.
+
+`tap144` is not persistent: it is also gone after a reboot.
+
 ## Documentation
 
 | Page | What's in it |
