@@ -74,25 +74,25 @@ is marked `FAILED` (the other checks still run):
 
 ### The test programs and their cases
 
-| Program | Test cases |
-|---|---|
-| `test_byte_stream` | `basics`, `one_write`, `capacity_limits_push`, `push_after_close_is_ignored`, `push_after_error_still_works`, `ring_wraparound`, `stress_random` |
-| `test_reassembler` | `in_order`, `holes`, `overlapping_and_duplicates`, `capacity_discards`, `last_beyond_capacity_does_not_close`, `empty_last`, `random_shuffle` |
-| `test_wrap32` | `wrap`, `unwrap`, `roundtrip_random` |
-| `test_tcp_receiver` | `connect`, `data_before_syn_is_ignored`, `transmit_and_reorder`, `segment_at_isn_without_syn_is_invalid`, `window_shrinks_and_grows`, `window_is_the_free_space_in_bytes`, `fin_is_acknowledged`, `rst_sets_error` |
-| `test_tcp_sender` | `connect_sends_syn`, `syn_and_fin_together`, `payload_split_by_max_size_and_window`, `retransmit_with_backoff`, `only_oldest_segment_is_retransmitted`, `impossible_ackno_is_ignored`, `zero_window_probe_without_backoff`, `fin_waits_for_window`, `error_sets_rst` |
-| `test_wire` | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` |
-| `test_udp` | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` |
-| `test_icmp` | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` |
-| `test_cast` | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` |
-| `test_congestion` | `initial_window_is_ten_segments`, `window_is_min_of_receiver_and_congestion`, `slow_start_grows_one_segment_per_ack`, `congestion_avoidance_grows_slowly`, `fast_retransmit_and_recovery`, `only_pure_acks_count_as_duplicates`, `timeout_restarts_from_one_segment`, `zero_window_probe_is_not_congestion`, `bottleneck_congestion_control_cuts_drops` |
-| `test_tcp_options` | `syn_options_on_the_wire`, `parses_linux_style_syn_options`, `handshake_negotiates_mss_and_window_scaling`, `no_scaling_when_the_peer_refuses`, `passive_side_answers_only_if_offered`, `mss_defaults_to_536_without_the_option`, `window_scale_fits_the_buffer` |
-| `test_tcp_mux` | `three_concurrent_connections`, `reset_for_closed_port`, `gives_up_after_retransmissions`, `pump_relays_data_and_fin`, `abort_sends_rst`, `connection_over_loopback`, `loopback_closed_port_refused` |
-| `test_tcpdump` | `prints_arp_and_rarp`, `prints_icmp_udp_igmp`, `prints_dns`, `prints_tcp_with_relative_sequence_numbers`, `prints_unknown_ethertype_as_hex`, `hex_dump_format`, `filter_primitives_and_logic`, `filter_syntax_errors`, `pcap_roundtrip_and_byte_orders` |
-| `test_rarp` | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` |
-| `test_network` | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` |
-| `test_tap_host` | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller`, `source_address_for_loopback`, `ping_localhost_loops_back`, `ping_own_address_loops_back`, `udp_to_ourselves_loops_back`, `loopback_queue_full_drops`, `drops_loopback_martians_from_the_link` |
-| `test_tcp_end_to_end` | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` |
+| Program | Test cases | Source |
+|---|---|---|
+| [`test_byte_stream`](../tests/test_byte_stream.c) | `basics`, `one_write`, `capacity_limits_push`, `push_after_close_is_ignored`, `push_after_error_still_works`, `ring_wraparound`, `stress_random` | [`byte_stream.c`](../src/byte_stream.c) |
+| [`test_reassembler`](../tests/test_reassembler.c) | `in_order`, `holes`, `overlapping_and_duplicates`, `capacity_discards`, `last_beyond_capacity_does_not_close`, `empty_last`, `random_shuffle` | [`reassembler.c`](../src/reassembler.c) |
+| [`test_wrap32`](../tests/test_wrap32.c) | `wrap`, `unwrap`, `roundtrip_random` | [`wrap32.c`](../src/wrap32.c) |
+| [`test_tcp_receiver`](../tests/test_tcp_receiver.c) | `connect`, `data_before_syn_is_ignored`, `transmit_and_reorder`, `segment_at_isn_without_syn_is_invalid`, `window_shrinks_and_grows`, `window_is_the_free_space_in_bytes`, `fin_is_acknowledged`, `rst_sets_error` | [`tcp_receiver.c`](../src/tcp_receiver.c) |
+| [`test_tcp_sender`](../tests/test_tcp_sender.c) | `connect_sends_syn`, `syn_and_fin_together`, `payload_split_by_max_size_and_window`, `retransmit_with_backoff`, `only_oldest_segment_is_retransmitted`, `impossible_ackno_is_ignored`, `zero_window_probe_without_backoff`, `fin_waits_for_window`, `error_sets_rst` | [`tcp_sender.c`](../src/tcp_sender.c) |
+| [`test_wire`](../tests/test_wire.c) | `checksum_known_ipv4_header`, `checksum_odd_length`, `ipv4_roundtrip_and_corruption`, `tcp_in_ip_roundtrip`, `listening_locks_onto_first_syn`, `ethernet_and_arp_roundtrip` | [`wire.c`](../src/wire.c), [`ipv4.c`](../src/ipv4.c), [`ethernet.c`](../src/ethernet.c) |
+| [`test_udp`](../tests/test_udp.c) | `udp_in_ip_roundtrip`, `udp_checksum_detects_corruption`, `udp_zero_checksum_means_none`, `udp_length_field_is_checked`, `dns_query_format`, `dns_parse_cname_and_compression`, `dns_parse_errors` | [`udp.c`](../src/udp.c), [`dns.c`](../src/dns.c) |
+| [`test_icmp`](../tests/test_icmp.c) | `echo_request_format`, `request_reply_roundtrip`, `reply_parser_rejects_bad_messages`, `reply_maker_rejects_bad_requests` | [`icmp.c`](../src/icmp.c) |
+| [`test_cast`](../tests/test_cast.c) | `multicast_mac_mapping`, `classify_destinations`, `send_broadcast_and_multicast_without_arp`, `receive_broadcast`, `multicast_receive_filter`, `igmp_report_and_leave`, `igmp_answers_queries`, `no_reply_to_broadcast_or_multicast_ping` | [`tap_host.c`](../src/tap_host.c), [`igmp.c`](../src/igmp.c) |
+| [`test_congestion`](../tests/test_congestion.c) | `initial_window_is_ten_segments`, `window_is_min_of_receiver_and_congestion`, `slow_start_grows_one_segment_per_ack`, `congestion_avoidance_grows_slowly`, `fast_retransmit_and_recovery`, `only_pure_acks_count_as_duplicates`, `timeout_restarts_from_one_segment`, `zero_window_probe_is_not_congestion`, `bottleneck_congestion_control_cuts_drops` | [`tcp_sender.c`](../src/tcp_sender.c) |
+| [`test_tcp_options`](../tests/test_tcp_options.c) | `syn_options_on_the_wire`, `parses_linux_style_syn_options`, `handshake_negotiates_mss_and_window_scaling`, `no_scaling_when_the_peer_refuses`, `passive_side_answers_only_if_offered`, `mss_defaults_to_536_without_the_option`, `window_scale_fits_the_buffer` | [`tcp_segment.c`](../src/tcp_segment.c), [`tcp_peer.c`](../src/tcp_peer.c) |
+| [`test_tcp_mux`](../tests/test_tcp_mux.c) | `three_concurrent_connections`, `reset_for_closed_port`, `gives_up_after_retransmissions`, `pump_relays_data_and_fin`, `abort_sends_rst`, `connection_over_loopback`, `loopback_closed_port_refused` | [`tcp_mux.c`](../src/tcp_mux.c), [`tcp_socket.c`](../src/tcp_socket.c) |
+| [`test_tcpdump`](../tests/test_tcpdump.c) | `prints_arp_and_rarp`, `prints_icmp_udp_igmp`, `prints_dns`, `prints_tcp_with_relative_sequence_numbers`, `prints_unknown_ethertype_as_hex`, `hex_dump_format`, `filter_primitives_and_logic`, `filter_syntax_errors`, `pcap_roundtrip_and_byte_orders` | [`dissect.c`](../src/dissect.c), [`filter.c`](../src/filter.c), [`pcap.c`](../src/pcap.c) |
+| [`test_rarp`](../tests/test_rarp.c) | `request_format`, `server_answers_known_mac`, `server_stays_silent`, `client_ignores_other_replies`, `mac_address_parsing` | [`rarp.c`](../src/rarp.c) |
+| [`test_network`](../tests/test_network.c) | `arp_then_send`, `pending_request_expires`, `answers_arp_requests_for_our_ip`, `receive_filters_by_mac`, `learns_from_request_for_other_ip`, `refreshes_changed_mac`, `ignores_arp_reply_for_other_mac`, `router_longest_prefix_match`, `router_drops_broadcast_and_multicast` | [`network_interface.c`](../src/network_interface.c), [`router.c`](../src/router.c) |
+| [`test_tap_host`](../tests/test_tap_host.c) | `answers_kernel_arp_request`, `next_hop_uses_gateway_or_neighbor`, `answers_ping`, `delivers_tcp_udp_for_us_only`, `delivers_echo_reply_to_caller`, `source_address_for_loopback`, `ping_localhost_loops_back`, `ping_own_address_loops_back`, `udp_to_ourselves_loops_back`, `loopback_queue_full_drops`, `drops_loopback_martians_from_the_link` | [`tap_host.c`](../src/tap_host.c) |
+| [`test_tcp_end_to_end`](../tests/test_tcp_end_to_end.c) | `perfect_link`, `lossy_link`, `lossy_reordering_link`, `tiny_transfer` | [`tcp_peer.c`](../src/tcp_peer.c) |
 
 Only failing checks are printed; there is no mode that lists every passing `CHECK`.
 
@@ -109,16 +109,16 @@ Then:
 
 which checks, in order:
 
-| Check | Shows |
-|---|---|
-| `webget` fetches a page from cs144.keithw.org | our TCP + ARP for the gateway + NAT to the Internet |
-| `dnsget` resolves cs144.keithw.org like the system resolver | our UDP over the same path |
-| `ping -c 3 8.8.8.8` (ours) gets at least 2 replies | our ICMP echo requests out, replies back to the caller |
-| the kernel's `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers |
-| `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP |
-| the kernel's TCP client (`tcp_native`) talks to our server (`tcp_ipv4 -l`) | Linux's TCP and ours interoperate, data both ways, clean close |
-| our TCP client (`tcp_ipv4`) talks to the kernel's server (`tcp_native -l`) | ... and the other way round |
-| our `ping localhost` and `ping 169.254.244.9` get 3/3 replies; `tcp_ipv4 127.0.0.1 80` is refused within 2 s; the system tcpdump sees nothing on tap144 meanwhile | loopback, like Linux's `lo` (see [Loopback](architecture.md#loopback-packets-to-ourselves)) |
+| Check | Shows | App | Script |
+|---|---|---|---|
+| [`webget`](../apps/webget.c) fetches a page from cs144.keithw.org | our TCP + ARP for the gateway + NAT to the Internet | [`webget.c`](../apps/webget.c) | [`tap_t.sh`](../tests/tap_t.sh) |
+| [`dnsget`](../apps/dnsget.c) resolves cs144.keithw.org like the system resolver | our UDP over the same path | [`dnsget.c`](../apps/dnsget.c) | [`tap_t.sh`](../tests/tap_t.sh) |
+| `ping -c 3 8.8.8.8` (ours) gets at least 2 replies | our ICMP echo requests out, replies back to the caller | [`ping.c`](../apps/ping.c) | [`tap_t.sh`](../tests/tap_t.sh) |
+| the kernel's `ping 169.254.244.9` gets 3 replies | the kernel ARPs for us, our ICMP answers | (system) | [`tap_t.sh`](../tests/tap_t.sh) |
+| `ip neigh` shows our MAC for 169.254.244.9 | the kernel learned our address through real ARP | (system) | [`tap_t.sh`](../tests/tap_t.sh) |
+| the kernel's TCP client ([`tcp_native`](../apps/tcp_native.c)) talks to our server ([`tcp_ipv4`](../apps/tcp_ipv4.c) `-l`) | Linux's TCP and ours interoperate, data both ways, clean close | [`tcp_ipv4.c`](../apps/tcp_ipv4.c), [`tcp_native.c`](../apps/tcp_native.c) | [`tap_t.sh`](../tests/tap_t.sh) |
+| our TCP client ([`tcp_ipv4`](../apps/tcp_ipv4.c)) talks to the kernel's server ([`tcp_native`](../apps/tcp_native.c) `-l`) | ... and the other way round | [`tcp_ipv4.c`](../apps/tcp_ipv4.c), [`tcp_native.c`](../apps/tcp_native.c) | [`tap_t.sh`](../tests/tap_t.sh) |
+| our `ping localhost` and `ping 169.254.244.9` get 3/3 replies; `tcp_ipv4 127.0.0.1 80` is refused within 2 s; the system tcpdump sees nothing on tap144 meanwhile | loopback, like Linux's `lo` (see [Loopback](architecture.md#loopback-packets-to-ourselves)) | [`ping.c`](../apps/ping.c), [`tcp_ipv4.c`](../apps/tcp_ipv4.c) | [`tap_t.sh`](../tests/tap_t.sh) |
 
 Each check prints one `tap: ... PASSED` line, or `FAILED:` with what went wrong.
 
@@ -133,19 +133,19 @@ program has it open). Remove everything with `scripts/tap.sh stop`.
 
     make check-router
 
-Starts `fun_router` and two `tcp_eth_udp` endpoints, sends 100 KB each way through the
+Starts [`fun_router`](../apps/fun_router.c) and two [`tcp_eth_udp`](../apps/tcp_eth_udp.c) endpoints, sends 100 KB each way through the
 router, and checks the data, ARP and a clean close.
 
 ## 4. Tests by topic
 
 Each of these has its own page with the test cases, how to run them, and how the feature works:
 
-* [ARP and RARP](arp-rarp.md) -- `test_wire`, `test_network`, `test_tap_host`, `test_rarp`, `make check-rarp`
-* [ICMP and ping](icmp-ping.md) -- `test_icmp`, `test_tap_host`, part of `make check-tap`
-* [Broadcast and multicast](broadcast-multicast.md) -- `test_cast`, `make check-cast`
-* [tcpdump](tcpdump.md) -- `test_tcpdump`, `make check-tcpdump`
-* [HTTP proxy](http-proxy.md) -- `test_tcp_mux`, `make check-proxy`
-* [Raw sockets (`ip_raw`)](architecture.md#three-ways-to-put-a-packet-on-the-network) -- `make check-raw`
+* [ARP and RARP](arp-rarp.md) -- [`test_wire`](../tests/test_wire.c), [`test_network`](../tests/test_network.c), [`test_tap_host`](../tests/test_tap_host.c), [`test_rarp`](../tests/test_rarp.c), [`make check-rarp`](../tests/rarp_t.sh)
+* [ICMP and ping](icmp-ping.md) -- [`test_icmp`](../tests/test_icmp.c), [`test_tap_host`](../tests/test_tap_host.c), part of [`make check-tap`](../tests/tap_t.sh)
+* [Broadcast and multicast](broadcast-multicast.md) -- [`test_cast`](../tests/test_cast.c), [`make check-cast`](../tests/cast_t.sh)
+* [tcpdump](tcpdump.md) -- [`test_tcpdump`](../tests/test_tcpdump.c), [`make check-tcpdump`](../tests/tcpdump_t.sh)
+* [HTTP proxy](http-proxy.md) -- [`test_tcp_mux`](../tests/test_tcp_mux.c), [`make check-proxy`](../tests/proxy_t.sh)
+* [Raw sockets ([`ip_raw`](../apps/ip_raw.c))](architecture.md#three-ways-to-put-a-packet-on-the-network) -- [`make check-raw`](../tests/ip_raw_t.sh)
 
 ## 5. Manual experiments
 
