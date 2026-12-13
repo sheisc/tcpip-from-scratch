@@ -540,3 +540,5 @@ Each loop iteration:
 
 A forwarded packet gets a new Ethernet header at every hop; the inner IP addresses stay the
 same.
+
+More detail, a packet followed hop by hop and a two-router network: [The virtual Internet](virtual-internet.md).

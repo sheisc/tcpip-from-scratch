@@ -134,6 +134,8 @@ fun_router: per interface one network_interface + one UDP socket;
 router_route() picks the longest matching prefix and decrements the TTL.
 ```
 
+How this works, step by step, with a two-router example: [The virtual Internet](doc/virtual-internet.md).
+
 ### Real-world TAP integration
 
 ```
@@ -256,6 +258,7 @@ commands above again. To run every test at once, see
 | [Building and testing](doc/testing.md) | `make`, the unit tests, the live tests (`make check-*`), manual experiments |
 | [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, three ways to send a packet (TAP, raw socket, ordinary socket), the host layer, TCP, UDP, many connections at once, the virtual Internet |
 | [The kernel side](doc/kernel-side.md) | tap144 as Ethernet host and default router, `ip_forward`, NAT with CONNMARK + MASQUERADE, one ping end to end |
+| [The virtual Internet](doc/virtual-internet.md) | several programs forming a network with Ethernet carried in UDP; `fun_router`, longest prefix match, TTL, next hop; one packet hop by hop; two routers |
 | [ARP and RARP](doc/arp-rarp.md) | a real ARP exchange step by step; RARP server and client; their tests |
 | [ICMP and ping](doc/icmp-ping.md) | answering and sending pings; tests |
 | [Broadcast and multicast](doc/broadcast-multicast.md) | IP broadcast, multicast, IGMPv2, `udpcast`; tests |
