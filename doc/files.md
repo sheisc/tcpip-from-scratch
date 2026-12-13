@@ -128,7 +128,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | [`doc/troubleshooting.md`](troubleshooting.md) | Common errors and fixes |
 | [`doc/cs144.md`](cs144.md) | Differences from the C++ CS144 lab code |
 | [`.clang-format`](../.clang-format) | The C code style (4-space indentation, spaces inside parentheses, 116 columns) for `clang-format` |
-| [`doc/logo.svg`](logo.svg) | The AT logo: an "A" and a "T" drawn as shapes (no fonts needed), with three hosts on a link and a packet |
+| [`doc/logo.png`](logo.png) | The CAT logo (cropped and resized from `doc/cute-cat.png`) |
 | [`LICENSE`](../LICENSE) | The GNU General Public License, version 2 (GPL-2.0-only) -- the Linux kernel's license |
 | [`scripts/rarp_lab.sh`](../scripts/rarp_lab.sh) | `start` / `stop` / `status` for the RARP lab: bridge `br-rarp` with TAP ports `tap-rarp-srv` and `tap-rarp-cli` (no IP addresses) |
 | [`scripts/tap.sh`](../scripts/tap.sh) | `start` / `stop` / `status` for `tapN` (`169.254.(N+100).1/24`, default N = 144) with NAT and IP forwarding; `start` is safe to run again |

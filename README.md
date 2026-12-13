@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="doc/logo.svg" alt="AT logo" width="160">
+  <img src="doc/logo.png" alt="CAT logo" width="400">
 </p>
 
-# AT: AI-generated TCP/IP from Scratch
+# CAT: Compact AI-Generated TCP/IP Stack from Scratch
 
 ## Learn from AI. Grow with AI.
 
