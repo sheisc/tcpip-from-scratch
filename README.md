@@ -12,7 +12,7 @@ layer: end to end between hosts (TCP, UDP) and hop by hop on each link (Ethernet
 Its design follows the [Stanford CS144](https://cs144.github.io/) lab project (called *Minnow* in earlier offerings and
 *imp* in the 2026 version this code follows; see [Credits](#credits)).
 
-It talks to the Linux kernel through a **TAP device**, so every packet is a complete
+It talks to the Linux kernel through [a **TAP device**](doc/kernel-side.md), so every packet is a complete
 **Ethernet frame**.
 
 Our stack and the kernel are two hosts on a virtual Ethernet segment, and they find each
