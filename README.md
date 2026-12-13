@@ -33,14 +33,128 @@ An HTTP proxy lets `apt update`, `curl` and `chrome` run over our TCP.
 > (Anthropic), which wrote most of the code, tests and documentation under the direction and
 > review of the author. See [AI assistance](#ai-assistance).
 
-    our app
-      | TCP (tcp_peer: sender + receiver)        or  UDP (udp_socket)
-      | IPv4: unicast, broadcast, multicast       + ICMP echo (sends and answers ping), IGMPv2
-      | Ethernet + ARP (network_interface)        + RARP (rarpd, rarp_client)
-      | tap_host: next hop, demultiplexing
-    TAP fd (/dev/net/tun, IFF_TAP)
-    ----------------------------------------------- kernel
-    tap144 169.254.244.1 (an Ethernet host + our default router) -> NAT -> Internet
+## Architecture Overview
+
+### Protocol stack layers
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Applications (apps/): each one exercises a part of our stack         │
+│ Test TCP:  webget       fetch a web page (HTTP GET)                  │
+│            tcp_ipv4     netcat-like: stdin <-> one TCP connection    │
+│            httpproxy    HTTP proxy for curl/apt; many connections    │
+│            tcp_eth_udp  TCP over the virtual Internet (no TAP)       │
+│ Test UDP:  dnsget       look up a hostname with DNS                  │
+│            udpcast      send/receive UDP broadcast and multicast     │
+│ Test ICMP: ping         echo requests, reported like the system ping │
+│ Test RARP: rarpd        server: tells known MACs their IP            │
+│            rarp_client  client: asks "what is my IP?"                │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ Glue: socket API + poll() event loop                                 │
+│ tcp_socket: one connection per process, over a tcp_adapter           │
+│             (tap_adapter; eth_udp_adapter for the virtual Internet)  │
+│ tcp_mux:    many connections on one tap_host (used by httpproxy)     │
+│ udp_socket: send/receive datagrams; join multicast groups            │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ Transport                                                            │
+│ TCP: tcp_peer = tcp_sender + tcp_receiver                            │
+│      byte_stream, reassembler, wrap32 (32-bit sequence numbers)      │
+│ UDP: udp (header + checksum)                                         │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ Network (IPv4)                                                       │
+│ formats:  ipv4 (unicast, broadcast, multicast), icmp (echo),         │
+│           igmp (IGMPv2), tcp_segment + tcp_over_ip (TCP <-> IPv4)    │
+│ tap_host: the host's IP logic: next hop (subnet or gateway),         │
+│           answer ping, IGMP membership, deliver datagrams for us,    │
+│           loop back 127.0.0.0/8 and our own IP,                      │
+│           broadcast/multicast: sent to their fixed MAC (no ARP)      │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ Link: network_interface (Ethernet + ARP)                             │
+│ ethernet: frame header        rarp: RARP packets (RFC 903)           │
+│ ARP: answer requests, learn mappings (cached 30 s),                  │
+│      queue datagrams while a request is pending (5 s)                │
+│ sends to the MAC from ARP, or one given by tap_host                  │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ TAP fd: /dev/net/tun, IFF_TAP (one read/write = one Ethernet frame)  │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │  Ethernet frames
+┌───────────────────────────────────┴──────────────────────────────────┐
+│ Linux kernel side: tap144 169.254.244.1/24 (scripts/tap.sh start)    │
+│ an Ethernet host on the segment + our default router (ip_forward=1)  │
+│ NAT: CONNMARK traffic from 169.254.244.0/24, MASQUERADE marked conns │
+│ out through the kernel's default route -> Internet                   │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+What the kernel side does with our frames (tap144, `ip_forward`, CONNMARK + MASQUERADE, the
+default route): see [The kernel side: tap144, forwarding and NAT](doc/kernel-side.md).
+
+### Support tools
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ tcpdump (apps/tcpdump.c), shares the stack's parsers     │
+│ capture with AF_PACKET, or read a pcap file (pcap)       │
+│ dissect: Ethernet/ARP/RARP/IPv4/ICMP/IGMP/TCP/UDP/DNS    │
+│ filter:  tcpdump-style expressions                       │
+│ output matches the real tcpdump (make check-tcpdump)     │
+└──────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────┐
+│ Utilities                                                │
+│ bytes:   growable heap byte buffer                       │
+│ wire:    big-endian readers/writers, Internet checksum   │
+│ util:    shared helpers (die, ...)                       │
+│ address: name and port lookup (getaddrinfo)              │
+└──────────────────────────────────────────────────────────┘
+```
+
+### Virtual Internet (no TAP)
+
+```
+Each process carries Ethernet frames in kernel UDP datagrams (e.g. on 127.0.0.1):
+
+┌────────────────┐           ┌────────────────┐           ┌────────────────┐
+│ tcp_eth_udp    │           │ fun_router     │           │ tcp_eth_udp    │
+│ client         │  <-UDP->  │ router +       │  <-UDP->  │ server         │
+│ full stack     │           │ one NIC/iface  │           │ full stack     │
+└────────────────┘           └────────────────┘           └────────────────┘
+
+fun_router: per interface one network_interface + one UDP socket;
+router_route() picks the longest matching prefix and decrements the TTL.
+```
+
+### Real-world TAP integration
+
+```
+┌──────────────────────────────────────────────────────┐
+│ our stack: 169.254.244.9/24, gateway 169.254.244.1   │
+│ webget, ping, httpproxy, ...                         │
+└───────────────────────────┬──────────────────────────┘
+                            │  Ethernet frames over the TAP fd (real ARP)
+┌───────────────────────────┴──────────────────────────┐
+│ kernel side: tap144 169.254.244.1/24                 │
+│ Ethernet host + default router (ip_forward=1)        │
+└───────────────────────────┬──────────────────────────┘
+                            │
+┌───────────────────────────┴──────────────────────────┐
+│ NAT: CONNMARK 169.254.244.0/24, MASQUERADE marked    │
+│ out through the kernel's default route -> Internet   │
+└──────────────────────────────────────────────────────┘
+
+curl/apt/chrome reach the Internet through our TCP by using httpproxy as their
+HTTP proxy: kernel TCP -> tap144 -> httpproxy (tcp_mux) -> our TCP -> Internet.
+```
 
 | Layer | What | Files |
 |---|---|---|
@@ -141,6 +255,7 @@ commands above again. To run every test at once, see
 |---|---|
 | [Building and testing](doc/testing.md) | `make`, the unit tests, the live tests (`make check-*`), manual experiments |
 | [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, three ways to send a packet (TAP, raw socket, ordinary socket), the host layer, TCP, UDP, many connections at once, the virtual Internet |
+| [The kernel side](doc/kernel-side.md) | tap144 as Ethernet host and default router, `ip_forward`, NAT with CONNMARK + MASQUERADE, one ping end to end |
 | [ARP and RARP](doc/arp-rarp.md) | a real ARP exchange step by step; RARP server and client; their tests |
 | [ICMP and ping](doc/icmp-ping.md) | answering and sending pings; tests |
 | [Broadcast and multicast](doc/broadcast-multicast.md) | IP broadcast, multicast, IGMPv2, `udpcast`; tests |

@@ -117,6 +117,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | [`README.md`](../README.md) | Overview, quick start, links to these pages, credits, license |
 | [`doc/testing.md`](testing.md) | Building and testing: unit tests, live tests, manual experiments |
 | [`doc/architecture.md`](architecture.md) | How it works: TAP, the host layer, TCP, UDP, `tcp_mux`, the virtual Internet |
+| [`doc/kernel-side.md`](kernel-side.md) | The kernel side of tap144: forwarding, NAT, the default route |
 | [`doc/arp-rarp.md`](arp-rarp.md) | ARP and RARP: how they work and their tests |
 | [`doc/icmp-ping.md`](icmp-ping.md) | ICMP echo and `ping`: how they work and their tests |
 | [`doc/broadcast-multicast.md`](broadcast-multicast.md) | Broadcast, multicast and IGMPv2: how they work and their tests |
