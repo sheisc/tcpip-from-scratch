@@ -9,7 +9,7 @@
 A userspace TCP/IP stack written from scratch in plain C11, for learning how networking works at every
 layer: end to end between hosts (TCP, UDP) and hop by hop on each link (Ethernet, ARP, routing).
 
-Its design follows the Stanford CS144 lab project (called *Minnow* in earlier offerings and
+Its design follows the [Stanford CS144](https://cs144.github.io/) lab project (called *Minnow* in earlier offerings and
 *imp* in the 2026 version this code follows; see [Credits](#credits)).
 
 It talks to the Linux kernel through a **TAP device**, so every packet is a complete
@@ -44,16 +44,16 @@ An HTTP proxy lets `apt update`, `curl` and `chrome` run over our TCP.
 
 | Layer | What | Files |
 |---|---|---|
-| Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, flow control, Reno congestion control), MSS and window scaling, the full peer | `byte_stream` `reassembler` `wrap32` `tcp_receiver` `tcp_sender` `tcp_peer` |
-| Transport | UDP: header, checksum, a socket; DNS lookups as a demo | `udp` `udp_socket` `dns` |
-| Network | IPv4 (unicast, broadcast, multicast), TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), IGMPv2, a router with longest-prefix match | `ipv4` `tcp_segment` `tcp_over_ip` `icmp` `igmp` `router` |
-| Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | `ethernet` `network_interface` `rarp` |
-| Host | one TAP port: next-hop choice, broadcast/multicast delivery, group membership, ARP/ping/IGMP handling, handing TCP/UDP/ICMP up | `tap_host` `tap_adapter` |
-| Glue | single-threaded TCP socket API + event loop; many connections at once on one address | `tcp_socket` `tcp_mux` |
-| Tools | a tcpdump: capture (AF_PACKET), decode, filter, pcap files | `pcap` `dissect` `filter` |
+| Transport | TCP: reliable byte stream, reassembly, sequence numbers, receiver, sender (retransmission, flow control, Reno congestion control), MSS and window scaling, the full peer | [`byte_stream`](src/byte_stream.c) [`reassembler`](src/reassembler.c) [`wrap32`](src/wrap32.c) [`tcp_receiver`](src/tcp_receiver.c) [`tcp_sender`](src/tcp_sender.c) [`tcp_peer`](src/tcp_peer.c) |
+| Transport | UDP: header, checksum, a socket; DNS lookups as a demo | [`udp`](src/udp.c) [`udp_socket`](src/udp_socket.c) [`dns`](src/dns.c) |
+| Network | IPv4 (unicast, broadcast, multicast), TCP/UDP-in-IP wrapping, ICMP echo (requests and replies), IGMPv2, a router with longest-prefix match | [`ipv4`](src/ipv4.c) [`tcp_segment`](src/tcp_segment.c) [`tcp_over_ip`](src/tcp_over_ip.c) [`icmp`](src/icmp.c) [`igmp`](src/igmp.c) [`router`](src/router.c) |
+| Link | Ethernet frames, ARP, a network interface with an ARP cache; RARP (RFC 903) | [`ethernet`](src/ethernet.c) [`network_interface`](src/network_interface.c) [`rarp`](src/rarp.c) |
+| Host | one TAP port: next-hop choice, broadcast/multicast delivery, group membership, ARP/ping/IGMP handling, handing TCP/UDP/ICMP up | [`tap_host`](src/tap_host.c) [`tap_adapter`](src/tap_adapter.c) |
+| Glue | single-threaded TCP socket API + event loop; many connections at once on one address | [`tcp_socket`](src/tcp_socket.c) [`tcp_mux`](src/tcp_mux.c) |
+| Tools | a tcpdump: capture (AF_PACKET), decode, filter, pcap files | [`pcap`](src/pcap.c) [`dissect`](src/dissect.c) [`filter`](src/filter.c) |
 
 There is also a second, kernel-independent "wire" for building virtual Internets out of several
-processes: Ethernet frames carried inside ordinary UDP datagrams (`tcp_eth_udp`, `fun_router`),
+processes: Ethernet frames carried inside ordinary UDP datagrams ([`tcp_eth_udp`](src/eth_udp_adapter.c), [`fun_router`](apps/fun_router.c)),
 as in CS144 checkpoint 7.
 
 ## Quick start
