@@ -117,6 +117,7 @@ Listed bottom-up within each group, which is also a good reading order.
 | [`README.md`](../README.md) | Overview, quick start, links to these pages, credits, license |
 | [`doc/testing.md`](testing.md) | Building and testing: unit tests, live tests, manual experiments |
 | [`doc/architecture.md`](architecture.md) | How it works: TAP, the host layer, TCP, UDP, `tcp_mux`, the virtual Internet |
+| [`doc/wrap32.md`](wrap32.md) | TCP sequence numbers: wrapping and unwrapping, and the `test_wrap32` cases |
 | [`doc/kernel-side.md`](kernel-side.md) | The kernel side of tap144: forwarding, NAT, the default route |
 | [`doc/virtual-internet.md`](virtual-internet.md) | The virtual Internet: Ethernet in UDP, `fun_router`, longest prefix match, TTL, next hop, a two-router example, tests |
 | [`doc/arp-rarp.md`](arp-rarp.md) | ARP and RARP: how they work and their tests |

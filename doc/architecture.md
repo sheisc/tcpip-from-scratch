@@ -408,7 +408,8 @@ halves its window for nothing and so slows down.
 **Sequence numbers.** On the wire they are 32 bits and start at a random ISN; inside, every
 position is a 64-bit absolute number (SYN = 0, first byte = 1).
 
-`wrap32()` / `unwrap32()` convert, choosing the 64-bit value closest to what we expect next.
+`wrap32()` / `unwrap32()` convert, choosing the 64-bit value closest to what we expect next
+([step by step](wrap32.md)).
 
 **Closing.** `tcp_socket_shutdown_write()` closes the outbound stream; the sender sends FIN
 once all data is out.

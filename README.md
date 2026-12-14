@@ -257,6 +257,7 @@ commands above again. To run every test at once, see
 |---|---|
 | [Building and testing](doc/testing.md) | `make`, the unit tests, the live tests (`make check-*`), manual experiments |
 | [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, three ways to send a packet (TAP, raw socket, ordinary socket), the host layer, TCP, UDP, many connections at once, the virtual Internet |
+| [TCP sequence numbers](doc/wrap32.md) | 32-bit wire seqnos vs 64-bit absolute positions, `wrap32`/`unwrap32` step by step, and what `test_wrap32` checks |
 | [The kernel side](doc/kernel-side.md) | tap144 as Ethernet host and default router, `ip_forward`, NAT with CONNMARK + MASQUERADE, one ping end to end |
 | [The virtual Internet](doc/virtual-internet.md) | several programs forming a network with Ethernet carried in UDP; `fun_router`, longest prefix match, TTL, next hop; one packet hop by hop; two routers |
 | [ARP and RARP](doc/arp-rarp.md) | a real ARP exchange step by step; RARP server and client; their tests |
