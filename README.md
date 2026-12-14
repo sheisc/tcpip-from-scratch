@@ -227,6 +227,13 @@ Then:
     sudo build/tcpdump -i tap144 -n            # watch it all (our own tcpdump)
     build/httpproxy &                          # then: sudo apt -o Acquire::http::Proxy=http://169.254.244.9:3128/ update
 
+## Debug it in VS Code
+
+The directory `.vscode` contains the files used for debugging in VS Code.
+
+<p align="center">
+  <img src="doc/debug-in-vs-code.png" alt="Debugging in VS Code" width="1024">
+</p>
 
 ### Removing tap144
 
