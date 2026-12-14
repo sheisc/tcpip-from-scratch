@@ -10,7 +10,7 @@ A userspace TCP/IP stack written from scratch in plain C11, for learning how net
 layer: end to end between hosts (TCP, UDP) and hop by hop on each link (Ethernet, ARP, routing).
 
 Its design follows the [Stanford CS144](https://cs144.github.io/) lab project (called *Minnow* in earlier offerings and
-*imp* in the 2026 version this code follows; see [Credits](#credits)).
+[imp](https://github.com/cs144/imp) in the 2026 version this code follows; see [Credits](#credits)).
 
 It talks to the Linux kernel through [a **TAP device**](doc/kernel-side.md), so every packet is a complete
 **Ethernet frame**.
