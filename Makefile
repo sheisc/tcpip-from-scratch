@@ -5,7 +5,7 @@ SAN     := -fsanitize=address,undefined -fno-omit-frame-pointer
 B       := build
 
 LIB_SRCS := $(wildcard src/*.c)
-APPS     := webget tcp_ipv4 tcp_native tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast tcpdump httpproxy ip_raw
+APPS     := webget tcp_ipv4 tcp_native tcp_eth_udp fun_router dnsget ping rarpd rarp_client udpcast tcpdump httpproxy ip_raw traceroute
 TESTS    := $(patsubst tests/%.c,%,$(filter-out tests/test.c,$(wildcard tests/test_*.c)))
 
 LIB_OBJS := $(LIB_SRCS:src/%.c=$(B)/obj/%.o)

@@ -47,6 +47,7 @@ An HTTP proxy lets `apt update`, `curl` and `chrome` run over our TCP.
 │ Test UDP:  dnsget       look up a hostname with DNS                  │
 │            udpcast      send/receive UDP broadcast and multicast     │
 │ Test ICMP: ping         echo requests, reported like the system ping │
+│            traceroute   TTL-limited probes; routers answer with ICMP │
 │ Test RARP: rarpd        server: tells known MACs their IP            │
 │            rarp_client  client: asks "what is my IP?"                │
 └───────────────────────────────────┬──────────────────────────────────┘
@@ -223,6 +224,7 @@ Then:
     scripts/rarp_lab.sh start     # once per boot, only for make check-rarp (asks for sudo)
     build/webget cs144.keithw.org /hello
     build/ping -c 3 www.google.com  # ICMP from our stack, through tap144
+    build/traceroute 8.8.8.8        # the routers on the way (-U: UDP probes)
     build/udpcast send 169.254.244.255 hello   # a UDP broadcast on tap144
     sudo build/tcpdump -i tap144 -n            # watch it all (our own tcpdump)
     build/httpproxy &                          # then: sudo apt -o Acquire::http::Proxy=http://169.254.244.9:3128/ update

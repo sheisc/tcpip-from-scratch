@@ -112,11 +112,82 @@ TEST( reply_maker_rejects_bad_requests )
     ipv4_datagram_free( &rep );
 }
 
+TEST( error_roundtrip_time_exceeded )
+{
+    /* a probe from A to B dies at router R; R quotes it back to A */
+    const uint32_t R = 0xc0a80101u;
+    ipv4_datagram probe, err;
+    ipv4_datagram_init( &probe );
+    ipv4_datagram_init( &err );
+    icmp_make_echo_request( A, B, 0x4242, 9, "0123456789abcdef", 16, &probe );
+    probe.header.ttl = 1;
+    ipv4_compute_checksum( &probe.header );
+    icmp_make_error( R, ICMP_TIME_EXCEEDED, 0, &probe, &err );
+    CHECK_EQ( err.header.src, R );
+    CHECK_EQ( err.header.dst, A );
+    CHECK_EQ( err.payload.len, 8 + 20 + 8 ); /* only the first 8 payload bytes are quoted */
+    CHECK( icmp_checksum_ok( &err ) );
+
+    icmp_error e;
+    CHECK( icmp_parse_error( &err, &e ) );
+    CHECK_EQ( e.type, ICMP_TIME_EXCEEDED );
+    CHECK_EQ( e.code, 0 );
+    CHECK_EQ( e.orig.src, A );
+    CHECK_EQ( e.orig.dst, B );
+    CHECK_EQ( e.orig.proto, IPV4_PROTO_ICMP );
+    CHECK_EQ( e.orig.ttl, 1 );
+    CHECK_EQ( e.orig.len, 20 + 8 + 16 ); /* the original length, not the quoted one */
+    CHECK_EQ( e.orig_len, 8 );
+    CHECK_EQ( e.orig_data[0], ICMP_ECHO_REQUEST );
+    CHECK_EQ( e.orig_data[4] << 8 | e.orig_data[5], 0x4242 );
+    CHECK_EQ( e.orig_data[6] << 8 | e.orig_data[7], 9 );
+
+    /* an echo reply is not an error, and an error is not an echo reply */
+    CHECK( !icmp_parse_echo_reply( &err, NULL, NULL, NULL, NULL ) );
+    ipv4_datagram rep;
+    ipv4_datagram_init( &rep );
+    CHECK( icmp_make_echo_reply( &probe, &rep ) );
+    CHECK( !icmp_parse_error( &rep, &e ) );
+
+    ipv4_datagram_free( &rep );
+    ipv4_datagram_free( &err );
+    ipv4_datagram_free( &probe );
+}
+
+TEST( error_parser_rejects_bad_messages )
+{
+    ipv4_datagram probe, err;
+    ipv4_datagram_init( &probe );
+    ipv4_datagram_init( &err );
+    icmp_make_echo_request( A, B, 1, 1, "xxxxxxxx", 8, &probe );
+    icmp_make_error( B, ICMP_DEST_UNREACHABLE, ICMP_UNREACH_PORT, &probe, &err );
+    icmp_error e;
+    CHECK( icmp_parse_error( &err, &e ) );
+    CHECK_EQ( e.type, ICMP_DEST_UNREACHABLE );
+    CHECK_EQ( e.code, ICMP_UNREACH_PORT );
+
+    err.payload.data[10] ^= 1; /* corrupt: checksum fails */
+    CHECK( !icmp_parse_error( &err, &e ) );
+    err.payload.data[10] ^= 1;
+
+    err.payload.len -= 1; /* fewer than 8 quoted payload bytes */
+    CHECK( !icmp_parse_error( &err, &e ) );
+    err.payload.len += 1;
+
+    err.header.proto = IPV4_PROTO_UDP;
+    CHECK( !icmp_parse_error( &err, &e ) );
+
+    ipv4_datagram_free( &err );
+    ipv4_datagram_free( &probe );
+}
+
 int main( void )
 {
     RUN( echo_request_format );
     RUN( request_reply_roundtrip );
     RUN( reply_parser_rejects_bad_messages );
     RUN( reply_maker_rejects_bad_requests );
+    RUN( error_roundtrip_time_exceeded );
+    RUN( error_parser_rejects_bad_messages );
     return test_summary( "test_icmp" );
 }
