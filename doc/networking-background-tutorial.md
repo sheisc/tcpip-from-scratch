@@ -157,14 +157,14 @@ Broadcasts are needed for things like:
 A switch must flood broadcasts to all ports.
 
 ```
-            ROUTER
-           /      \
-     SWITCH A    SWITCH B
-     /  |  \      /  |  \
-   PC1 PC2 PC3  PC4 PC5 PC6
-   └─ broadcast ─┘  └─ broadcast ─┘
-     domain 1          domain 2
-   192.168.1.0/24    192.168.2.0/24
+                 ROUTER
+             /            \
+       SWITCH A           SWITCH B
+      /   |   \          /   |   \
+   PC1   PC2   PC3    PC4   PC5   PC6
+   └─ broadcast ─┘    └─ broadcast ─┘
+       domain 1           domain 2
+    192.168.1.0/24     192.168.2.0/24
 ```
 
 **Splitting** the broadcast domain means stopping broadcasts from spreading.
