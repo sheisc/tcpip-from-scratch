@@ -29,6 +29,10 @@ It includes its own `tcpdump`, built on the same parsers, whose output matches t
 
 An HTTP proxy lets `apt update`, `curl` and `chrome` run over our TCP.
 
+> **New to networking?** Start with the [Networking background tutorial](doc/networking-background-tutorial.md):
+> hubs, bridges, switches, routers and gateways; collision and broadcast domains; ARP; VLANs;
+> and the full journey of a packet from your PC to a website.
+
 > **AI assistance:** this repository was created with the assistance of **Claude Opus 5.5**
 > (Anthropic), which wrote most of the code, tests and documentation under the direction and
 > review of the author. See [AI assistance](#ai-assistance).
@@ -264,6 +268,7 @@ commands above again. To run every test at once, see
 
 | Page | What's in it |
 |---|---|
+| [Networking background](doc/networking-background-tutorial.md) | a primer for beginners: network devices and the OSI layer each works at, collision vs broadcast domains, how switches learn, ports and uplinks, ARP, VLANs, a packet's journey from a PC to a website |
 | [Building and testing](doc/testing.md) | `make`, the unit tests, the live tests (`make check-*`), manual experiments |
 | [How it works](doc/architecture.md) | two hosts on a virtual Ethernet segment, three ways to send a packet (TAP, raw socket, ordinary socket), the host layer, TCP, UDP, many connections at once, the virtual Internet |
 | [TCP sequence numbers](doc/wrap32.md) | 32-bit wire seqnos vs 64-bit absolute positions, `wrap32`/`unwrap32` step by step, and what `test_wrap32` checks |
